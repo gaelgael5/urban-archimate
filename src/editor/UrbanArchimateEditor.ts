@@ -114,6 +114,8 @@ export class UrbanArchimateEditor {
   private _armedTool: ArmedTool | null = null;
   private _onEscape: ((event: KeyboardEvent) => void) | null = null;
   private _onTab: ((event: KeyboardEvent) => void) | null = null;
+  private _toolboxTimer: ReturnType<typeof setTimeout> | null = null;
+  private _toolboxSignature = '';
   private _placing = false;
 
   constructor(options: EditorOptions) {
@@ -389,6 +391,11 @@ export class UrbanArchimateEditor {
       eventBus.on('commandStack.changed', () => {
         if (!this._importing) {
           this._emit('changed', { scope: 'graphics' });
+
+          // the set of placed elements may have changed: the host
+          // gets asked again for the toolbox (debounced, and only
+          // when the keys really moved)
+          this._planToolboxRefresh();
         }
       });
     }
@@ -624,17 +631,85 @@ export class UrbanArchimateEditor {
     let groups: ToolGroup[] = [];
 
     if (this._delegates.toolbox && this._currentVue) {
+      const context = this._toolboxContext();
+      this._toolboxSignature = signatureOf(context);
+
       try {
-        groups = await this._delegates.toolbox({
-          pointDeVue: this._currentVue.point_de_vue,
-          vueId: this._currentVue.id
-        });
+        groups = await this._delegates.toolbox(context);
       } catch (error) {
         this._toolbox.showError(String((error as Error).message || error));
       }
     }
 
     this._toolbox.setGroups(groups || []);
+  }
+
+  /** The live context the toolbox delegate is called with. */
+  private _toolboxContext(): import('../contract/types.ts').ToolboxContext {
+    // retained keys, derived from the live diagram like save() does
+    let elements: string[] = [];
+
+    if (this._hydrated && this._built && this._snapshot) {
+      const derived = deriveViews(this._hydrated, this._built.viewsByVueId);
+      elements = deriveModel(
+        this._hydrated, this._snapshot, derived).elements || [];
+    }
+
+    // keys placed in the current view (its live element nodes)
+    const elementsVue: string[] = [];
+
+    const registry = this._viewer.get('elementRegistry', false);
+
+    if (registry) {
+      for (const element of registry.getAll()) {
+        const businessObject = element.businessObject;
+
+        if (businessObject && businessObject.hostNodeId &&
+            businessObject.hostKey &&
+            !elementsVue.includes(businessObject.hostKey)) {
+          elementsVue.push(businessObject.hostKey);
+        }
+      }
+    }
+
+    return {
+      pointDeVue: this._currentVue?.point_de_vue,
+      vueId: this._currentVue?.id,
+      elements,
+      elementsVue
+    };
+  }
+
+  /**
+   * Re-asks the host for the toolbox when the set of placed or
+   * retained elements changed; bursts collapse into one call.
+   */
+  private _planToolboxRefresh(): void {
+    if (!this._toolbox || !this._delegates.toolbox) {
+      return;
+    }
+
+    if (this._toolboxTimer) {
+      clearTimeout(this._toolboxTimer);
+    }
+
+    this._toolboxTimer = setTimeout(() => {
+      this._toolboxTimer = null;
+
+      if (signatureOf(this._toolboxContext()) !== this._toolboxSignature) {
+        this._refreshToolbox();
+      }
+    }, 300);
+  }
+
+  /** Asks the host again for the toolbox, immediately. */
+  async refreshToolbox(): Promise<void> {
+    if (this._toolboxTimer) {
+      clearTimeout(this._toolboxTimer);
+      this._toolboxTimer = null;
+    }
+
+    await this._refreshToolbox();
   }
 
   /** Shows the selected object, read-only, in the property grid. */
@@ -1136,6 +1211,10 @@ export class UrbanArchimateEditor {
       window.removeEventListener('keydown', this._onTab);
       this._onTab = null;
     }
+    if (this._toolboxTimer) {
+      clearTimeout(this._toolboxTimer);
+      this._toolboxTimer = null;
+    }
     this._resizeObserver?.disconnect();
     this._resizeObserver = null;
     this._viewer.destroy();
@@ -1165,6 +1244,17 @@ export const DIAGRAM_FONT_DEFAULT = '\'IBM Plex Sans\', system-ui, sans-serif';
  * token as resolved on the canvas (the host may override it), else the
  * component default.
  */
+/** Stable signature of a toolbox context (keys only). */
+function signatureOf(
+    context: import('../contract/types.ts').ToolboxContext
+): string {
+  return JSON.stringify([
+    context.vueId,
+    [ ...(context.elements || []) ].sort(),
+    [ ...(context.elementsVue || []) ].sort()
+  ]);
+}
+
 function diagramFont(element: HTMLElement): string {
   const value = element.isConnected
     ? getComputedStyle(element).getPropertyValue('--ua-police-diagramme').trim()

@@ -232,6 +232,9 @@ export class Toolbox {
   }
 
   private _render(): void {
+    // a re-render (refreshed groups) keeps the armed tool
+    const arme = this._armed ? this._armed.tool : null;
+
     this._list.innerHTML = '';
     this._armed = null;
 
@@ -251,6 +254,21 @@ export class Toolbox {
       { tool: { kind: 'note' }, libelle: 'Note', icone: undefined },
       { tool: { kind: 'cadre' }, libelle: 'Cadre de regroupement', icone: undefined }
     ]);
+
+    if (arme) {
+      // the same tool, in the refreshed groups, stays armed; if it
+      // is gone, the host of the panel is told the arming dropped
+      const bouton = this._list.querySelector<HTMLElement>(arme.cle
+        ? `.ua-outil[data-cle="${ arme.cle }"]`
+        : `.ua-outil[data-kind="${ arme.kind }"]`);
+
+      if (bouton) {
+        bouton.classList.add('ua-outil-arme');
+        this._armed = { element: bouton, tool: arme };
+      } else {
+        this._onArm(null);
+      }
+    }
   }
 
   private _renderGroup(

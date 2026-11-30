@@ -146,6 +146,18 @@ attributs de base. Une valeur facultative vide n'est pas envoyée.
   chacune avec `cle` — absente pour une note ou un cadre —,
   `viewElementId` et `kind`), et `nombre`, le nombre d'éléments
   sélectionnés (`elements.length`).
+- **Boîte à outils tenue à jour** : le contexte passé au délégué
+  `toolbox` porte, en plus de `pointDeVue` et `vueId`, les clés des
+  éléments retenus du modèle (`elements`) et celles des éléments
+  posés dans la vue courante (`elementsVue`), d'après l'état vivant
+  du dessin. Le composant redemande la boîte quand cet ensemble
+  change (pose, suppression, annuler/refaire, chargement, changement
+  de vue) ; une rafale de changements est regroupée en un seul appel
+  (anti-rebond d'environ 300 ms), et rien n'est redemandé quand les
+  clés n'ont pas bougé. `refreshToolbox()` (sur l'élément et la
+  façade) force le rafraîchissement immédiatement. Le filtre texte,
+  l'outil armé et l'état replié des groupes survivent au
+  rafraîchissement.
 - **Mise à jour d'un objet chargé** : l'hôte, seule source des
   objets, transmet la version modifiée par `updateObject(objet)` (sur
   l'élément `<urban-archimate>` et sur la façade). L'objet complet du

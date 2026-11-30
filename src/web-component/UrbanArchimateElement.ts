@@ -176,6 +176,15 @@ export class UrbanArchimateElement extends HTMLElement {
     this._editor.updateObject(objet);
   }
 
+  /** Asks the host again for the toolbox, immediately. */
+  async refreshToolbox(): Promise<void> {
+    if (!this._editor) {
+      throw new Error('composant non attaché au document');
+    }
+
+    return this._editor.refreshToolbox();
+  }
+
   /** Open Group exchange format (XSD 3.1) of the model. */
   exportExchange(): string {
     if (!this._editor) {

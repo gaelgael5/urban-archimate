@@ -324,6 +324,12 @@ export interface ToolboxContext {
 
   /** Id of the current view. */
   vueId?: string;
+
+  /** Keys of the retained elements of the model (live state). */
+  elements?: ObjectKey[];
+
+  /** Keys of the elements placed in the current view (live state). */
+  elementsVue?: ObjectKey[];
 }
 
 /** What the host returns when a tool is dropped. */
