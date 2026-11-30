@@ -382,6 +382,36 @@ export interface Delegates {
     cleSource: ObjectKey,
     cleCible: ObjectKey
   ) => Promise<AllowedRelationType[]> | AllowedRelationType[];
+
+  /**
+   * Hands the whole connect gesture to the host: called with the two
+   * object keys, it returns the relations to place (existing or new,
+   * full data) — the component opens no internal panel. `null`, or an
+   * empty list, cancels the gesture. When this delegate is provided,
+   * `allowedRelations` is not consulted for the gesture.
+   */
+  connect?: (
+    cleSource: ObjectKey,
+    cleCible: ObjectKey
+  ) => Promise<ConnectResult | null> | ConnectResult | null;
+}
+
+/** What the host returns when a connect gesture is delegated to it. */
+export interface ConnectResult {
+
+  /**
+   * Relations to place between the two nodes, existing (with their
+   * `chemin`) or new (no `chemin`: they come out in
+   * `SaveResult.nouvellesRelations`). Placed in the direction their
+   * own `source` / `cible` give, whatever the gesture was.
+   */
+  relations: HydratedRef<CartographyObject>[];
+
+  /** Schemas of relation types the component does not know yet. */
+  schemasType?: HydratedRef<TypeSchema>[];
+
+  /** Rule blocks of relation types the component does not know yet. */
+  regles?: RuleBlock[];
 }
 
 // ---------------------------------------------------------------------------

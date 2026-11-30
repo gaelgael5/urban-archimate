@@ -146,6 +146,21 @@ attributs de base. Une valeur facultative vide n'est pas envoyée.
   chacune avec `cle` — absente pour une note ou un cadre —,
   `viewElementId` et `kind`), et `nombre`, le nombre d'éléments
   sélectionnés (`elements.length`).
+- **Création de relation déléguée à l'hôte** : avec le délégué
+  optionnel `connect(cleSource, cleCible)`, le geste de liaison part
+  entièrement chez l'hôte — le composant n'ouvre plus aucun panneau
+  interne et ne consulte pas `allowedRelations`. L'hôte rend les
+  relations à poser (`relations` : données complètes, existantes avec
+  leur `chemin` ou nouvelles sans `chemin`), et au besoin les schémas
+  (`schemasType`) et blocs de règles (`regles`) des types de relation
+  encore inconnus du composant. Chaque relation est posée dans le
+  sens que donnent sa `source` et sa `cible`, même inverse du geste ;
+  une relation déjà posée entre ces nœuds n'est pas dupliquée ;
+  `null` ou une liste vide annule le geste sans rien poser ni émettre.
+  Une relation sans `chemin` ressort dans
+  `SaveResult.nouvellesRelations` ; une relation existante jamais.
+  Sans ce délégué, le comportement actuel reste (`allowedRelations`
+  puis panneau interne).
 - **Boîte à outils tenue à jour** : le contexte passé au délégué
   `toolbox` porte, en plus de `pointDeVue` et `vueId`, les clés des
   éléments retenus du modèle (`elements`) et celles des éléments

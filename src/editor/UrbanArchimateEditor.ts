@@ -772,6 +772,11 @@ export class UrbanArchimateEditor {
       return;
     }
 
+    // the host can take the whole gesture: no internal panel at all
+    if (this._delegates.connect) {
+      return this._connectViaDelegate(cleSource, cleCible);
+    }
+
     if (!this._delegates.allowedRelations) {
       this._toolbox?.showError(
         'aucun délégué des relations permises n\'est fourni par l\'hôte');
@@ -820,6 +825,90 @@ export class UrbanArchimateEditor {
         }
       });
     });
+  }
+
+  /**
+   * Connect gesture handed to the host: it returns the relations to
+   * place (existing or new), the component places each one in the
+   * direction its own source / cible give, without opening any panel.
+   */
+  private async _connectViaDelegate(
+      cleSource: string,
+      cleCible: string
+  ): Promise<void> {
+
+    this._toolbox?.setBusy(true);
+
+    try {
+      const result = await this._delegates.connect!(cleSource, cleCible);
+
+      if (!result || !result.relations || !result.relations.length) {
+        return; // the host cancelled: nothing placed, no event
+      }
+
+      // relation types the component does not know yet
+      for (const schema of result.schemasType || []) {
+        const types = this._hydrated!.types || (this._hydrated!.types = []);
+
+        if (!types.some((type) => type.chemin === schema.chemin)) {
+          types.push(schema);
+        }
+      }
+
+      for (const bloc of result.regles || []) {
+        const rules = this._hydrated!.regles.data;
+        const blocks = rules.relationships || (rules.relationships = []);
+
+        if (bloc.type && !blocks.some((autre) => autre.type === bloc.type)) {
+          blocks.push(bloc);
+        }
+      }
+
+      const context = this._placementContext();
+      const registry = this._viewer.get('elementRegistry');
+
+      for (const ref of result.relations) {
+        const objet = ref.data;
+
+        if (!objet || !objet.cle || !objet.source || !objet.cible) {
+          throw new PlacementError(
+            'le délégué connect a rendu une relation sans clé, source ou cible');
+        }
+
+        // a relation already placed between these nodes is not duplicated
+        const dejaPosee = registry.getAll().some((element: any) =>
+          element.waypoints &&
+          element.businessObject &&
+          element.businessObject.hostKey === objet.cle);
+
+        if (dejaPosee) {
+          continue;
+        }
+
+        if (ref.chemin) {
+          // existing relation of the host space: absorbed like a drop
+          const documents = this._hydrated!.documents ||
+            (this._hydrated!.documents = []);
+
+          if (!documents.some((doc) => doc.data.cle === objet.cle)) {
+            documents.push(ref as { chemin: string, data: CartographyObject });
+          }
+
+          placeExistingRelation(context, objet);
+        } else {
+          // new relation, not written by the host yet: it comes out
+          // in nouvellesRelations at save time
+          placeExistingRelation(context, objet);
+          this._newRelationships.push(objet);
+        }
+      }
+
+      this._toolbox?.clearError();
+    } catch (error) {
+      this._toolbox?.showError(String((error as Error).message || error));
+    } finally {
+      this._toolbox?.setBusy(false);
+    }
   }
 
   private _addNewRelation(
