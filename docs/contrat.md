@@ -138,8 +138,56 @@ attributs de base. Une valeur facultative vide n'est pas envoyée.
 - **Lecture seule** : option `readOnly` ; aucune modification possible
   et aucun événement de modification émis.
 - **Événements** : `changed` à chaque modification (indicateur
-  « modifié » de l'hôte) ; `selection` quand un élément ou une
-  connexion est sélectionné, avec la clé de l'objet.
+  « modifié » de l'hôte) ; `selection` à chaque changement de
+  sélection. Son détail porte le premier élément sélectionné (`cle`,
+  `viewElementId`, `kind` — `node`, `connection`, `note`, `cadre`, ou
+  `null` quand la sélection est vide), la liste complète `elements`
+  (une entrée par élément sélectionné, dans l'ordre de la sélection,
+  chacune avec `cle` — absente pour une note ou un cadre —,
+  `viewElementId` et `kind`), et `nombre`, le nombre d'éléments
+  sélectionnés (`elements.length`).
+- **Création de relation déléguée à l'hôte** : avec le délégué
+  optionnel `connect(cleSource, cleCible)`, le geste de liaison part
+  entièrement chez l'hôte — le composant n'ouvre plus aucun panneau
+  interne et ne consulte pas `allowedRelations`. L'hôte rend les
+  relations à poser (`relations` : données complètes, existantes avec
+  leur `chemin` ou nouvelles sans `chemin`), et au besoin les schémas
+  (`schemasType`) et blocs de règles (`regles`) des types de relation
+  encore inconnus du composant. Chaque relation est posée dans le
+  sens que donnent sa `source` et sa `cible`, même inverse du geste ;
+  une relation déjà posée entre ces nœuds n'est pas dupliquée ;
+  `null` ou une liste vide annule le geste sans rien poser ni émettre.
+  Une relation sans `chemin` ressort dans
+  `SaveResult.nouvellesRelations` ; une relation existante jamais.
+  Sans ce délégué, le comportement actuel reste (`allowedRelations`
+  puis panneau interne).
+- **Boîte à outils tenue à jour** : le contexte passé au délégué
+  `toolbox` porte, en plus de `pointDeVue` et `vueId`, les clés des
+  éléments retenus du modèle (`elements`) et celles des éléments
+  posés dans la vue courante (`elementsVue`), d'après l'état vivant
+  du dessin. Le composant redemande la boîte quand cet ensemble
+  change (pose, suppression, annuler/refaire, chargement, changement
+  de vue) ; une rafale de changements est regroupée en un seul appel
+  (anti-rebond d'environ 300 ms), et rien n'est redemandé quand les
+  clés n'ont pas bougé. `refreshToolbox()` (sur l'élément et la
+  façade) force le rafraîchissement immédiatement. Le filtre texte,
+  l'outil armé et l'état replié des groupes survivent au
+  rafraîchissement.
+- **Mise à jour d'un objet chargé** : l'hôte, seule source des
+  objets, transmet la version modifiée par `updateObject(objet)` (sur
+  l'élément `<urban-archimate>` et sur la façade). L'objet complet du
+  contrat remplace les données de l'objet de même `cle`, et le dessin
+  suit aussitôt dans toutes les vues (libellé, attributs et propriétés
+  tels que les règles les calculent), sans rechargement : vue
+  courante, sélection, zoom et position restent tels quels. La mise à
+  jour n'émet pas `changed` et ne change ni le modèle enregistré ni
+  le graphique (`save()` rend la même chose qu'avant) ; elle
+  fonctionne aussi en lecture seule. La méthode refuse, avec une
+  erreur qui nomme la clé et sans rien modifier : une clé inconnue ou
+  mal formée, un `type` différent de celui chargé, une `source` ou
+  une `cible` différentes pour une relation, et une mise à jour dont
+  les règles résolvent un autre type ArchiMate (par exemple une
+  jonction qui change de sorte) — recharger le modèle dans ce cas.
 - **Thème** : voir ci-dessous.
 
 ## Thème

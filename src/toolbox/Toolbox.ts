@@ -40,6 +40,9 @@ export class Toolbox {
 
   private _groups: ToolGroup[] = [];
   private _filter = '';
+
+  /** Collapsed groups, by ToolGroup id — survives setGroups. */
+  private _groupesReplies = new Set<string>();
   private _armed: { element: HTMLElement, tool: ArmedTool } | null = null;
   private _armMessage = '';
   private _suppressClick = false;
@@ -229,11 +232,15 @@ export class Toolbox {
   }
 
   private _render(): void {
+    // a re-render (refreshed groups) keeps the armed tool
+    const arme = this._armed ? this._armed.tool : null;
+
     this._list.innerHTML = '';
     this._armed = null;
 
     for (const group of this._groups) {
       this._renderGroup(
+        group.id || group.libelle || '',
         group.libelle || group.id,
         (group.outils || []).map((outil) => ({
           tool: { kind: 'host', cle: outil.cle } as ArmedTool,
@@ -243,13 +250,29 @@ export class Toolbox {
     }
 
     // view tools, provided by the component itself
-    this._renderGroup('Vue', [
+    this._renderGroup('__vue', 'Vue', [
       { tool: { kind: 'note' }, libelle: 'Note', icone: undefined },
       { tool: { kind: 'cadre' }, libelle: 'Cadre de regroupement', icone: undefined }
     ]);
+
+    if (arme) {
+      // the same tool, in the refreshed groups, stays armed; if it
+      // is gone, the host of the panel is told the arming dropped
+      const bouton = this._list.querySelector<HTMLElement>(arme.cle
+        ? `.ua-outil[data-cle="${ arme.cle }"]`
+        : `.ua-outil[data-kind="${ arme.kind }"]`);
+
+      if (bouton) {
+        bouton.classList.add('ua-outil-arme');
+        this._armed = { element: bouton, tool: arme };
+      } else {
+        this._onArm(null);
+      }
+    }
   }
 
   private _renderGroup(
+      id: string,
       libelle: string,
       entries: { tool: ArmedTool, libelle: string, icone?: string }[]
   ): void {
@@ -257,17 +280,59 @@ export class Toolbox {
     const visible = entries.filter((entry) =>
       !this._filter || entry.libelle.toLowerCase().includes(this._filter));
 
-    if (!visible.length) {
+    // under a text filter, a group without a match stays out
+    if (this._filter && !visible.length) {
       return;
     }
 
-    const section = document.createElement('div');
-    section.className = 'ua-toolbox-groupe';
+    // a matching filter shows its tools even in a collapsed group;
+    // clearing it brings each group back to its remembered state
+    const replie = !this._filter &&
+      (this._groupesReplies.has(id) || !entries.length);
 
-    const title = document.createElement('div');
-    title.className = 'ua-toolbox-groupe-titre';
-    title.textContent = libelle;
-    section.appendChild(title);
+    const section = document.createElement('div');
+    section.className = 'ua-toolbox-groupe' +
+      (replie ? ' ua-toolbox-groupe-replie' : '');
+
+    const header = document.createElement('button');
+    header.type = 'button';
+    header.className = 'ua-toolbox-groupe-titre';
+    header.setAttribute('aria-expanded', String(!replie));
+    header.disabled = !entries.length;
+
+    const chevron = document.createElement('span');
+    chevron.className = 'ua-toolbox-chevron';
+    chevron.textContent = replie ? '▸' : '▾';
+    header.appendChild(chevron);
+
+    const texte = document.createElement('span');
+    texte.textContent = libelle;
+    header.appendChild(texte);
+
+    const compte = document.createElement('span');
+    compte.className = 'ua-toolbox-compte';
+    compte.textContent = String(entries.length);
+    header.appendChild(compte);
+
+    header.addEventListener('click', () => {
+      if (this._filter) {
+        return; // le filtre prime : les états reviennent en l'effaçant
+      }
+
+      const nouveau = !this._groupesReplies.has(id);
+
+      if (nouveau) {
+        this._groupesReplies.add(id);
+      } else {
+        this._groupesReplies.delete(id);
+      }
+
+      section.classList.toggle('ua-toolbox-groupe-replie', nouveau);
+      header.setAttribute('aria-expanded', String(!nouveau));
+      chevron.textContent = nouveau ? '▸' : '▾';
+    });
+
+    section.appendChild(header);
 
     for (const entry of visible) {
       const button = document.createElement('button');

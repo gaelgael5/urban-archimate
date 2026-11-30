@@ -174,6 +174,69 @@ describe('affichage — toutes les vues ArchiMate 3.2', () => {
     expect(enfant.y).toBe(avant.y + 40);
   });
 
+  it('le libellé d\'un conteneur reste lisible en haut, au-dessus de ses enfants', async () => {
+    editor = new UrbanArchimateEditor({ container });
+
+    await editor.load({
+      id: 'MOD-CONTENEUR',
+      nom: 'Conteneur',
+      regles: { chemin: 'regles.yaml', data: { lang: 'fr', defaut: { name: '$.nom' } } },
+      graphique: {
+        chemin: 'graphique.yaml',
+        data: {
+          vues: {
+            'VUE-C': {
+              noeuds: {
+                N1: { x: 40, y: 40, l: 320, h: 180 },
+                N2: { relatif: 'N1', dx: 20, dy: 50, l: 140, h: 60 },
+                N3: { x: 420, y: 40, l: 150, h: 60 }
+              }
+            }
+          }
+        }
+      },
+      documents: [
+        { chemin: 'objets/app.yaml',
+          data: { cle: 'APP-A', type: 'ApplicationComponent', nom: 'Boutique en ligne' } },
+        { chemin: 'objets/api.yaml',
+          data: { cle: 'API-B', type: 'ApplicationService', nom: 'API Catalogue' } },
+        { chemin: 'objets/seul.yaml',
+          data: { cle: 'APP-C', type: 'ApplicationComponent', nom: 'Sans enfant' } }
+      ],
+      elements: [ 'APP-A', 'API-B', 'APP-C' ],
+      relationships: [],
+      vues: [ {
+        id: 'VUE-C',
+        nom: 'Conteneur',
+        noeuds: [
+          { id: 'N1', element: 'APP-A', enfants: [ { id: 'N2', element: 'API-B' } ] },
+          { id: 'N3', element: 'APP-C' }
+        ],
+        connexions: []
+      } ]
+    });
+
+    const registry = editor.getDiagram().get('elementRegistry');
+
+    const labelY = (nodeId) => {
+      const shape = registry.get(nodeId);
+      const texte = registry.getGraphics(shape).querySelector('text tspan');
+      return { shape, y: Number(texte.getAttribute('y')) };
+    };
+
+    // le nom du conteneur est en haut du bloc, pas au centre (recouvert)
+    const conteneur = labelY('n-VUE-C-N1');
+    expect(conteneur.y).toBeLessThan(conteneur.shape.height / 3);
+
+    // l'enfant commence à dy 50 : le libellé (en haut) est au-dessus de lui
+    const enfant = registry.get('n-VUE-C-N2');
+    expect(conteneur.shape.y + conteneur.y).toBeLessThan(enfant.y);
+
+    // un élément sans enfant a lui aussi son libellé en haut
+    const seul = labelY('n-VUE-C-N3');
+    expect(seul.y).toBeLessThan(seul.shape.height / 3);
+  });
+
   it('la barre de zoom : plus, moins, pourcentage et ajustement à la fenêtre', async () => {
     editor = new UrbanArchimateEditor({ container });
     await editor.load(tousElementsYaml);

@@ -122,10 +122,10 @@ describe('boîte à outils fournie par l\'hôte', () => {
 
   it('affiche les groupes et outils de l\'hôte avec libellé et icône ; la recherche filtre (critère 1)', () => {
     // le délégué a reçu le point de vue de la vue courante
-    expect(toolboxDelegate).toHaveBeenCalledWith({
+    expect(toolboxDelegate).toHaveBeenCalledWith(expect.objectContaining({
       pointDeVue: 'application-cooperation',
       vueId: 'VUE-COOPERATION'
-    });
+    }));
 
     const groupes = container.querySelectorAll('.ua-toolbox-groupe');
     // 3 groupes de l'hôte + le groupe « Vue » du composant
@@ -193,6 +193,91 @@ describe('boîte à outils fournie par l\'hôte', () => {
 
     expect(getComputedStyle(toolbox).display).not.toBe('none');
     expect(getComputedStyle(rouvrir).display).toBe('none');
+  });
+
+  it('la boîte est redemandée quand les éléments posés changent, avec leurs clés', async () => {
+    // le chargement a déjà appelé le délégué, avec les clés posées
+    const premierContexte = toolboxDelegate.mock.calls.at(-1)[ 0 ];
+    expect(premierContexte.vueId).toBe('VUE-COOPERATION');
+    expect(premierContexte.elementsVue).toContain('APP-BOUTIQUE');
+    expect(premierContexte.elements).toContain('APP-BOUTIQUE');
+    expect(premierContexte.elements).not.toContain('OBJ-FACTURE');
+
+    const appelsAvant = toolboxDelegate.mock.calls.length;
+
+    // poser un objet : la boîte est redemandée, sa clé dans le contexte
+    container.querySelector('.ua-outil[data-cle="OBJ-FACTURE"]').click();
+    await clickCanvas(container);
+    await new Promise((resolve) => setTimeout(resolve, 400));
+
+    expect(toolboxDelegate.mock.calls.length).toBe(appelsAvant + 1);
+    const apresPose = toolboxDelegate.mock.calls.at(-1)[ 0 ];
+    expect(apresPose.elements).toContain('OBJ-FACTURE');
+    expect(apresPose.elementsVue).toContain('OBJ-FACTURE');
+
+    // annuler la pose : redemandée sans la clé
+    editor.getDiagram().get('commandStack').undo();
+    await new Promise((resolve) => setTimeout(resolve, 400));
+
+    const apresUndo = toolboxDelegate.mock.calls.at(-1)[ 0 ];
+    expect(apresUndo.elements).not.toContain('OBJ-FACTURE');
+
+    // un déplacement ne change pas l'ensemble : pas d'appel de plus
+    const appels = toolboxDelegate.mock.calls.length;
+    const registry = editor.getDiagram().get('elementRegistry');
+    editor.getDiagram().get('modeling').moveShape(
+      registry.get('n-VUE-COOPERATION-N1'), { x: 12, y: 8 });
+    await new Promise((resolve) => setTimeout(resolve, 400));
+    expect(toolboxDelegate.mock.calls.length).toBe(appels);
+
+    // refreshToolbox force un appel immédiat
+    await editor.refreshToolbox();
+    expect(toolboxDelegate.mock.calls.length).toBe(appels + 1);
+  });
+
+  it('chaque groupe d\'outils se replie et se déplie par son en-tête, état conservé', async () => {
+    const groupe = (id) => [ ...container.querySelectorAll('.ua-toolbox-groupe') ]
+      .find((section) => section.querySelector('.ua-toolbox-groupe-titre')
+        .textContent.includes(id));
+
+    const application = groupe('Objets — Application');
+    const entete = application.querySelector('.ua-toolbox-groupe-titre');
+    const outil = application.querySelector('.ua-outil');
+
+    // déplié au chargement, avec le nombre d'outils
+    expect(entete.getAttribute('aria-expanded')).toBe('true');
+    expect(entete.querySelector('.ua-toolbox-compte').textContent).toBe('4');
+    expect(getComputedStyle(outil).display).not.toBe('none');
+
+    // replier : ses outils disparaissent, les autres groupes restent
+    entete.click();
+    expect(entete.getAttribute('aria-expanded')).toBe('false');
+    expect(getComputedStyle(outil).display).toBe('none');
+    expect(getComputedStyle(
+      groupe('Objets — Métier').querySelector('.ua-outil')).display)
+      .not.toBe('none');
+
+    // un filtre montre les outils correspondants même repliés
+    const recherche = container.querySelector('.ua-toolbox-recherche');
+    recherche.value = 'paiement';
+    recherche.dispatchEvent(new Event('input'));
+
+    const sousFiltre = groupe('Objets — Application');
+    expect(getComputedStyle(sousFiltre.querySelector('.ua-outil')).display)
+      .not.toBe('none');
+
+    // en l'effaçant, le groupe retrouve son état replié
+    recherche.value = '';
+    recherche.dispatchEvent(new Event('input'));
+    expect(getComputedStyle(
+      groupe('Objets — Application').querySelector('.ua-outil')).display)
+      .toBe('none');
+
+    // un changement de vue renvoie les mêmes groupes : état conservé
+    await editor.addVue('Essai', 'layered');
+    const apres = groupe('Objets — Application');
+    expect(apres.querySelector('.ua-toolbox-groupe-titre')
+      .getAttribute('aria-expanded')).toBe('false');
   });
 
   it('la boîte à outils se redimensionne par sa poignée', () => {

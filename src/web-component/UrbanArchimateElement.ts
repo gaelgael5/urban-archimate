@@ -16,6 +16,7 @@ import diagramCss from 'diagram-js/assets/diagram-js.css?inline';
 import uiCss from '../../assets/urban-archimate-ui.css?inline';
 
 import type {
+  CartographyObject,
   Delegates,
   HydratedModel,
   SaveResult
@@ -160,6 +161,28 @@ export class UrbanArchimateElement extends HTMLElement {
     }
 
     return this._editor.save();
+  }
+
+  /**
+   * Replaces the data of a loaded object (same key) and refreshes the
+   * drawing at once — no reload, no `changed` event, `save()`
+   * unchanged. See the contract for the refusals.
+   */
+  updateObject(objet: CartographyObject): void {
+    if (!this._editor) {
+      throw new Error('composant non attaché au document');
+    }
+
+    this._editor.updateObject(objet);
+  }
+
+  /** Asks the host again for the toolbox, immediately. */
+  async refreshToolbox(): Promise<void> {
+    if (!this._editor) {
+      throw new Error('composant non attaché au document');
+    }
+
+    return this._editor.refreshToolbox();
   }
 
   /** Open Group exchange format (XSD 3.1) of the model. */

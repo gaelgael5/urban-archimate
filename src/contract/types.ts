@@ -324,6 +324,12 @@ export interface ToolboxContext {
 
   /** Id of the current view. */
   vueId?: string;
+
+  /** Keys of the retained elements of the model (live state). */
+  elements?: ObjectKey[];
+
+  /** Keys of the elements placed in the current view (live state). */
+  elementsVue?: ObjectKey[];
 }
 
 /** What the host returns when a tool is dropped. */
@@ -376,6 +382,36 @@ export interface Delegates {
     cleSource: ObjectKey,
     cleCible: ObjectKey
   ) => Promise<AllowedRelationType[]> | AllowedRelationType[];
+
+  /**
+   * Hands the whole connect gesture to the host: called with the two
+   * object keys, it returns the relations to place (existing or new,
+   * full data) — the component opens no internal panel. `null`, or an
+   * empty list, cancels the gesture. When this delegate is provided,
+   * `allowedRelations` is not consulted for the gesture.
+   */
+  connect?: (
+    cleSource: ObjectKey,
+    cleCible: ObjectKey
+  ) => Promise<ConnectResult | null> | ConnectResult | null;
+}
+
+/** What the host returns when a connect gesture is delegated to it. */
+export interface ConnectResult {
+
+  /**
+   * Relations to place between the two nodes, existing (with their
+   * `chemin`) or new (no `chemin`: they come out in
+   * `SaveResult.nouvellesRelations`). Placed in the direction their
+   * own `source` / `cible` give, whatever the gesture was.
+   */
+  relations: HydratedRef<CartographyObject>[];
+
+  /** Schemas of relation types the component does not know yet. */
+  schemasType?: HydratedRef<TypeSchema>[];
+
+  /** Rule blocks of relation types the component does not know yet. */
+  regles?: RuleBlock[];
 }
 
 // ---------------------------------------------------------------------------
@@ -410,17 +446,36 @@ export interface ChangedEvent {
   scope: string;
 }
 
-/** Emitted when an element or connection is selected. */
-export interface SelectionEvent {
+/** One selected element, as the selection event reports it. */
+export interface SelectionElement {
 
-  /** Key of the selected object, if the selection maps to one. */
+  /** Key of the selected object (absent for a note or a frame). */
   cle?: ObjectKey;
 
   /** Node or connection id in the view. */
   viewElementId?: string;
 
-  /** 'node' | 'connection' | 'note' | 'cadre' | null (cleared). */
+  /** 'node' | 'connection' | 'note' | 'cadre'. */
+  kind: string;
+}
+
+/** Emitted whenever the selection changes. */
+export interface SelectionEvent {
+
+  /** Key of the FIRST selected object, if the selection maps to one. */
+  cle?: ObjectKey;
+
+  /** Node or connection id of the FIRST selected element. */
+  viewElementId?: string;
+
+  /** Kind of the FIRST selected element, null when cleared. */
   kind?: string | null;
+
+  /** Every selected element, in diagram selection order. */
+  elements: SelectionElement[];
+
+  /** How many elements are selected (elements.length). */
+  nombre: number;
 }
 
 /** Event names used by the component. */

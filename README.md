@@ -61,7 +61,9 @@ urban_archimate.mount(app, "/api/archimate")   # FastAPI / Starlette
 <urban-archimate></urban-archimate>
 <script>
   const editeur = document.querySelector('urban-archimate');
-  editeur.delegates = { toolbox, drop, allowedRelations };
+  // connect (optionnel) prend tout le geste de liaison : l'hôte rend
+  // les relations à poser, le composant n'ouvre aucun panneau interne
+  editeur.delegates = { toolbox, drop, allowedRelations, connect };
   editeur.addEventListener('changed', (e) => ...);
   await editeur.loadModel(modeleHydrate);
   const { modele, graphique, nouvellesRelations } = editeur.save();

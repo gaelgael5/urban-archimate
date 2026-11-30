@@ -142,8 +142,78 @@ describe('UrbanArchimateEditor', () => {
     expect(selections.pop()).toEqual({
       cle: 'APP-BOUTIQUE',
       viewElementId: 'N1',
-      kind: 'node'
+      kind: 'node',
+      elements: [ { cle: 'APP-BOUTIQUE', viewElementId: 'N1', kind: 'node' } ],
+      nombre: 1
     });
+  });
+
+  it('une sélection multiple est signalée en entier, avec son nombre', async () => {
+    editor = new UrbanArchimateEditor({ container });
+    await editor.load(exampleYaml);
+
+    const selections = [];
+    editor.on('selection', (event) => selections.push(event));
+
+    const diagram = editor.getDiagram();
+    const registry = diagram.get('elementRegistry');
+    const selection = diagram.get('selection');
+
+    // deux nœuds puis une connexion (ajouts successifs, comme Maj+clic)
+    selection.select(registry.get('n-VUE-COOPERATION-N1'));
+    selection.select(registry.get('n-VUE-COOPERATION-N2'), true);
+    const connexion = registry.getAll().find(
+      (element) => element.businessObject?.hostConnexionId);
+    selection.select(connexion, true);
+
+    const trois = selections.pop();
+    expect(trois.nombre).toBe(3);
+    expect(trois.elements.map((element) => element.kind)).toEqual(
+      [ 'node', 'node', 'connection' ]);
+    expect(trois.elements.every((element) => element.cle)).toBe(true);
+    // les champs de tête décrivent le premier élément
+    expect(trois.cle).toBe('APP-BOUTIQUE');
+    expect(trois.kind).toBe('node');
+
+    // une note dans la sélection : nature note, sans clé
+    selection.select(registry.get('n-VUE-COOPERATION-N4'), true);
+    const avecNote = selections.pop();
+    expect(avecNote.nombre).toBe(4);
+    const entreeNote = avecNote.elements[ 3 ];
+    expect(entreeNote.kind).toBe('note');
+    expect(entreeNote.cle).toBeUndefined();
+    selection.deselect(registry.get('n-VUE-COOPERATION-N4'));
+    selections.pop();
+
+    // retirer un élément de la sélection en émet une nouvelle à deux
+    selection.deselect(registry.get('n-VUE-COOPERATION-N2'));
+    const deux = selections.pop();
+    expect(deux.nombre).toBe(2);
+    expect(deux.elements.length).toBe(2);
+
+    // clic dans le vide
+    selection.select(null);
+    expect(selections.pop()).toEqual({
+      cle: undefined, viewElementId: undefined, kind: null,
+      elements: [], nombre: 0
+    });
+  });
+
+  it('le focus de la surface venu du pointeur ne montre pas d\'anneau ; le clavier si', async () => {
+    editor = new UrbanArchimateEditor({ container });
+    await editor.load(exampleYaml);
+
+    const canvasHost = container.querySelector('.ua-canvas');
+    const svg = canvasHost.querySelector('svg');
+
+    // focus issu d'un geste pointeur : la modalité souris est marquée
+    canvasHost.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true }));
+    svg.dispatchEvent(new FocusEvent('focusin', { bubbles: true }));
+    expect(canvasHost.classList.contains('ua-canvas-focus-souris')).toBe(true);
+
+    // arrivée au clavier : la marque tombe, l'anneau du thème s'applique
+    window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Tab' }));
+    expect(canvasHost.classList.contains('ua-canvas-focus-souris')).toBe(false);
   });
 
   it('read-only: renders, cannot modify, emits no changed event (critère 6)', async () => {

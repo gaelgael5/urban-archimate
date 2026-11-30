@@ -22,6 +22,8 @@ import type {
   ToolGroup
 } from '../contract/types.ts';
 
+import { OBJECT_KEY_PATTERN } from '../contract/types.ts';
+
 import { loadHydratedModel } from '../model/load.ts';
 import { applyRules } from '../rules/engine.ts';
 import { exportExchange } from '../exchange/export.ts';
@@ -51,7 +53,12 @@ import { Toolbox, type ArmedTool } from '../toolbox/Toolbox.ts';
 import { PropertyGrid } from '../property-grid/PropertyGrid.ts';
 import { ViewTabs } from '../view-tabs/ViewTabs.ts';
 
-import { archimateIdOf, schemasOf } from '../rules/engine.ts';
+import {
+  archimateIdOf,
+  indexRules,
+  schemasOf,
+  translateObject
+} from '../rules/engine.ts';
 
 export interface EditorOptions {
 
@@ -106,6 +113,9 @@ export class UrbanArchimateEditor {
   private _resizeObserver: ResizeObserver | null = null;
   private _armedTool: ArmedTool | null = null;
   private _onEscape: ((event: KeyboardEvent) => void) | null = null;
+  private _onTab: ((event: KeyboardEvent) => void) | null = null;
+  private _toolboxTimer: ReturnType<typeof setTimeout> | null = null;
+  private _toolboxSignature = '';
   private _placing = false;
 
   constructor(options: EditorOptions) {
@@ -120,6 +130,26 @@ export class UrbanArchimateEditor {
     this._canvasHost.className = 'ua-canvas';
     this._canvasHost.style.flex = '1 1 auto';
     this._canvasHost.style.minHeight = '0';
+
+    // The drawing surface (the diagram-js svg) is focused by script on
+    // mouse interactions, and the browser then counts it focus-visible:
+    // the focus ring would show on every click. Track the input
+    // modality ourselves: ring on keyboard focus only (WCAG 2.4.7).
+    let focusParPointeur = false;
+    this._canvasHost.addEventListener('pointerdown', () => {
+      focusParPointeur = true;
+    }, true);
+    this._canvasHost.addEventListener('focusin', () => {
+      this._canvasHost.classList.toggle(
+        'ua-canvas-focus-souris', focusParPointeur);
+    });
+    this._onTab = (event: KeyboardEvent) => {
+      if (event.key === 'Tab') {
+        focusParPointeur = false;
+        this._canvasHost.classList.remove('ua-canvas-focus-souris');
+      }
+    };
+    window.addEventListener('keydown', this._onTab);
 
     root.style.display = 'flex';
 
@@ -322,20 +352,11 @@ export class UrbanArchimateEditor {
 
     const eventBus = this._viewer.get('eventBus');
 
-    eventBus.on('selection.changed', (event: any) => {
-      const selected = (event.newSelection && event.newSelection[ 0 ]) || null;
-
-      if (!selected) {
-        this._grid?.clear();
-        this._emit('selection', { cle: undefined, viewElementId: undefined, kind: null });
-        return;
-      }
-
+    // one selected element, as the selection event reports it
+    const selectionEntryOf = (selected: any) => {
       const businessObject = selected.businessObject || {};
 
-      this._showSelectionInGrid(businessObject.hostKey);
-
-      this._emit('selection', {
+      return {
         cle: businessObject.hostKey,
         viewElementId: businessObject.hostNodeId || businessObject.hostConnexionId,
         kind: businessObject.hostConnexionId
@@ -343,13 +364,38 @@ export class UrbanArchimateEditor {
           : (businessObject.type === 'Label'
             ? 'note'
             : (businessObject.type === 'Container' ? 'cadre' : 'node'))
-      });
+      };
+    };
+
+    eventBus.on('selection.changed', (event: any) => {
+      const elements = (event.newSelection || []).map(selectionEntryOf);
+
+      if (!elements.length) {
+        this._grid?.clear();
+        this._emit('selection', {
+          cle: undefined, viewElementId: undefined, kind: null,
+          elements: [], nombre: 0
+        });
+        return;
+      }
+
+      // the head fields keep describing the first selected element
+      const premier = elements[ 0 ];
+
+      this._showSelectionInGrid(premier.cle);
+
+      this._emit('selection', { ...premier, elements, nombre: elements.length });
     });
 
     if (!this._readOnly) {
       eventBus.on('commandStack.changed', () => {
         if (!this._importing) {
           this._emit('changed', { scope: 'graphics' });
+
+          // the set of placed elements may have changed: the host
+          // gets asked again for the toolbox (debounced, and only
+          // when the keys really moved)
+          this._planToolboxRefresh();
         }
       });
     }
@@ -585,17 +631,85 @@ export class UrbanArchimateEditor {
     let groups: ToolGroup[] = [];
 
     if (this._delegates.toolbox && this._currentVue) {
+      const context = this._toolboxContext();
+      this._toolboxSignature = signatureOf(context);
+
       try {
-        groups = await this._delegates.toolbox({
-          pointDeVue: this._currentVue.point_de_vue,
-          vueId: this._currentVue.id
-        });
+        groups = await this._delegates.toolbox(context);
       } catch (error) {
         this._toolbox.showError(String((error as Error).message || error));
       }
     }
 
     this._toolbox.setGroups(groups || []);
+  }
+
+  /** The live context the toolbox delegate is called with. */
+  private _toolboxContext(): import('../contract/types.ts').ToolboxContext {
+    // retained keys, derived from the live diagram like save() does
+    let elements: string[] = [];
+
+    if (this._hydrated && this._built && this._snapshot) {
+      const derived = deriveViews(this._hydrated, this._built.viewsByVueId);
+      elements = deriveModel(
+        this._hydrated, this._snapshot, derived).elements || [];
+    }
+
+    // keys placed in the current view (its live element nodes)
+    const elementsVue: string[] = [];
+
+    const registry = this._viewer.get('elementRegistry', false);
+
+    if (registry) {
+      for (const element of registry.getAll()) {
+        const businessObject = element.businessObject;
+
+        if (businessObject && businessObject.hostNodeId &&
+            businessObject.hostKey &&
+            !elementsVue.includes(businessObject.hostKey)) {
+          elementsVue.push(businessObject.hostKey);
+        }
+      }
+    }
+
+    return {
+      pointDeVue: this._currentVue?.point_de_vue,
+      vueId: this._currentVue?.id,
+      elements,
+      elementsVue
+    };
+  }
+
+  /**
+   * Re-asks the host for the toolbox when the set of placed or
+   * retained elements changed; bursts collapse into one call.
+   */
+  private _planToolboxRefresh(): void {
+    if (!this._toolbox || !this._delegates.toolbox) {
+      return;
+    }
+
+    if (this._toolboxTimer) {
+      clearTimeout(this._toolboxTimer);
+    }
+
+    this._toolboxTimer = setTimeout(() => {
+      this._toolboxTimer = null;
+
+      if (signatureOf(this._toolboxContext()) !== this._toolboxSignature) {
+        this._refreshToolbox();
+      }
+    }, 300);
+  }
+
+  /** Asks the host again for the toolbox, immediately. */
+  async refreshToolbox(): Promise<void> {
+    if (this._toolboxTimer) {
+      clearTimeout(this._toolboxTimer);
+      this._toolboxTimer = null;
+    }
+
+    await this._refreshToolbox();
   }
 
   /** Shows the selected object, read-only, in the property grid. */
@@ -658,6 +772,11 @@ export class UrbanArchimateEditor {
       return;
     }
 
+    // the host can take the whole gesture: no internal panel at all
+    if (this._delegates.connect) {
+      return this._connectViaDelegate(cleSource, cleCible);
+    }
+
     if (!this._delegates.allowedRelations) {
       this._toolbox?.showError(
         'aucun délégué des relations permises n\'est fourni par l\'hôte');
@@ -706,6 +825,90 @@ export class UrbanArchimateEditor {
         }
       });
     });
+  }
+
+  /**
+   * Connect gesture handed to the host: it returns the relations to
+   * place (existing or new), the component places each one in the
+   * direction its own source / cible give, without opening any panel.
+   */
+  private async _connectViaDelegate(
+      cleSource: string,
+      cleCible: string
+  ): Promise<void> {
+
+    this._toolbox?.setBusy(true);
+
+    try {
+      const result = await this._delegates.connect!(cleSource, cleCible);
+
+      if (!result || !result.relations || !result.relations.length) {
+        return; // the host cancelled: nothing placed, no event
+      }
+
+      // relation types the component does not know yet
+      for (const schema of result.schemasType || []) {
+        const types = this._hydrated!.types || (this._hydrated!.types = []);
+
+        if (!types.some((type) => type.chemin === schema.chemin)) {
+          types.push(schema);
+        }
+      }
+
+      for (const bloc of result.regles || []) {
+        const rules = this._hydrated!.regles.data;
+        const blocks = rules.relationships || (rules.relationships = []);
+
+        if (bloc.type && !blocks.some((autre) => autre.type === bloc.type)) {
+          blocks.push(bloc);
+        }
+      }
+
+      const context = this._placementContext();
+      const registry = this._viewer.get('elementRegistry');
+
+      for (const ref of result.relations) {
+        const objet = ref.data;
+
+        if (!objet || !objet.cle || !objet.source || !objet.cible) {
+          throw new PlacementError(
+            'le délégué connect a rendu une relation sans clé, source ou cible');
+        }
+
+        // a relation already placed between these nodes is not duplicated
+        const dejaPosee = registry.getAll().some((element: any) =>
+          element.waypoints &&
+          element.businessObject &&
+          element.businessObject.hostKey === objet.cle);
+
+        if (dejaPosee) {
+          continue;
+        }
+
+        if (ref.chemin) {
+          // existing relation of the host space: absorbed like a drop
+          const documents = this._hydrated!.documents ||
+            (this._hydrated!.documents = []);
+
+          if (!documents.some((doc) => doc.data.cle === objet.cle)) {
+            documents.push(ref as { chemin: string, data: CartographyObject });
+          }
+
+          placeExistingRelation(context, objet);
+        } else {
+          // new relation, not written by the host yet: it comes out
+          // in nouvellesRelations at save time
+          placeExistingRelation(context, objet);
+          this._newRelationships.push(objet);
+        }
+      }
+
+      this._toolbox?.clearError();
+    } catch (error) {
+      this._toolbox?.showError(String((error as Error).message || error));
+    } finally {
+      this._toolbox?.setBusy(false);
+    }
   }
 
   private _addNewRelation(
@@ -909,6 +1112,139 @@ export class UrbanArchimateEditor {
   }
 
   /**
+   * Replaces the data of an already-loaded object with the version
+   * the host sends, and refreshes the drawing at once — no reload,
+   * no `changed` event (the object belongs to the host), the saved
+   * model and graphics stay identical. Works in read-only mode too.
+   *
+   * Refuses, naming the key: an unknown key, a changed `type`, the
+   * changed ends of a relationship, an invalid object, or an update
+   * whose rules resolve to another ArchiMate type (reload instead).
+   */
+  updateObject(objet: CartographyObject): void {
+    if (!this._hydrated || !this._built) {
+      throw new Error('aucun modèle chargé');
+    }
+
+    if (!objet || typeof objet.cle !== 'string' ||
+        !OBJECT_KEY_PATTERN.test(objet.cle)) {
+      throw new Error(
+        `mise à jour refusée : clé absente ou mal formée (« ${
+          objet && objet.cle } »)`);
+    }
+
+    if (typeof objet.type !== 'string' || !objet.type) {
+      throw new Error(
+        `la mise à jour de « ${ objet.cle } » ne porte pas de type`);
+    }
+
+    const document = (this._hydrated.documents || [])
+      .find((doc) => doc.data && doc.data.cle === objet.cle);
+
+    if (!document) {
+      throw new Error(
+        `la clé « ${ objet.cle } » est inconnue du modèle chargé`);
+    }
+
+    const ancien = document.data;
+
+    if (objet.type !== ancien.type) {
+      throw new Error(
+        `le type de « ${ objet.cle } » est figé : « ${ ancien.type } » ` +
+        `ne peut pas devenir « ${ objet.type } »`);
+    }
+
+    const isRelationship = !!(ancien.source && ancien.cible);
+
+    if (isRelationship) {
+      if (objet.source !== ancien.source || objet.cible !== ancien.cible) {
+        throw new Error(
+          `les extrémités de la relation « ${ objet.cle } » sont figées : ` +
+          'rebrancher une relation n\'est pas une mise à jour de données');
+      }
+    } else if (objet.source || objet.cible) {
+      throw new Error(
+        `« ${ objet.cle } » est un élément : il ne porte ni source ni cible`);
+    }
+
+    // translate the new data through the same rules as the load;
+    // the engine refuses an object without an applicable block
+    const index = indexRules(this._hydrated.regles.data);
+    const schemas = schemasOf(this._hydrated);
+    const traduit = translateObject(objet, isRelationship, index, schemas);
+    const avant = translateObject(ancien, isRelationship, index, schemas);
+
+    const concept = this._built.elementsById[ archimateIdOf(objet.cle) ];
+
+    if (!concept) {
+      throw new Error(
+        `la clé « ${ objet.cle } » est inconnue du modèle chargé`);
+    }
+
+    if (traduit.archimateType !== concept.type) {
+      throw new Error(
+        `la mise à jour de « ${ objet.cle } » change son type ArchiMate ` +
+        `(« ${ concept.type } » → « ${ traduit.archimateType } ») : ` +
+        'rechargez le modèle pour ce changement');
+    }
+
+    // from here on, nothing can refuse: apply
+    document.data = objet;
+
+    concept.name = traduit.name;
+    concept.documentation = traduit.documentation;
+
+    if (isRelationship) {
+      // attributes the old data carried but the new one dropped go away
+      for (const attribut of Object.keys(avant.attributes)) {
+        if (!(attribut in traduit.attributes)) {
+          concept[ attribut ] = undefined;
+        }
+      }
+      for (const [ attribut, valeur ] of Object.entries(traduit.attributes)) {
+        concept[ attribut ] = valeur;
+      }
+    }
+
+    // refresh every node, connection and label of the current view
+    // that places this object (other views rebuild when opened)
+    const registry = this._viewer.get('elementRegistry');
+    const graphicsFactory = this._viewer.get('graphicsFactory');
+
+    const placesConcept = (element: any) => {
+      const porteur = element.labelTarget || element;
+      const businessObject = porteur.businessObject || {};
+
+      return businessObject.elementRef === concept ||
+        businessObject.relationshipRef === concept;
+    };
+
+    for (const element of registry.getAll()) {
+      if (!placesConcept(element)) {
+        continue;
+      }
+
+      element.name = traduit.name;
+
+      const gfx = registry.getGraphics(element);
+
+      if (gfx) {
+        graphicsFactory.update(
+          element.waypoints ? 'connection' : 'shape', element, gfx);
+      }
+    }
+
+    // a selected object shown in the built-in panel follows
+    const selection = this._viewer.get('selection', false);
+    const selected = selection && selection.get()[ 0 ];
+
+    if (selected && selected.businessObject &&
+        selected.businessObject.hostKey === objet.cle) {
+      this._showSelectionInGrid(objet.cle);
+    }
+  }
+
+  /**
    * Returns what the host writes: the model without `data`, the
    * graphics file, and the new relationships drawn on the diagram.
    */
@@ -960,6 +1296,14 @@ export class UrbanArchimateEditor {
       window.removeEventListener('keydown', this._onEscape);
       this._onEscape = null;
     }
+    if (this._onTab) {
+      window.removeEventListener('keydown', this._onTab);
+      this._onTab = null;
+    }
+    if (this._toolboxTimer) {
+      clearTimeout(this._toolboxTimer);
+      this._toolboxTimer = null;
+    }
     this._resizeObserver?.disconnect();
     this._resizeObserver = null;
     this._viewer.destroy();
@@ -989,6 +1333,17 @@ export const DIAGRAM_FONT_DEFAULT = '\'IBM Plex Sans\', system-ui, sans-serif';
  * token as resolved on the canvas (the host may override it), else the
  * component default.
  */
+/** Stable signature of a toolbox context (keys only). */
+function signatureOf(
+    context: import('../contract/types.ts').ToolboxContext
+): string {
+  return JSON.stringify([
+    context.vueId,
+    [ ...(context.elements || []) ].sort(),
+    [ ...(context.elementsVue || []) ].sort()
+  ]);
+}
+
 function diagramFont(element: HTMLElement): string {
   const value = element.isConnected
     ? getComputedStyle(element).getPropertyValue('--ua-police-diagramme').trim()

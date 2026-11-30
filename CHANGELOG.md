@@ -3,6 +3,38 @@
 Versionnage sémantique. Le paquet est publié sur PyPI
 (`pip install urban-archimate==x.y.z`) à chaque étiquette `vx.y.z`.
 
+## 0.2.0 — 30 novembre 2026
+
+Le contrat s'enrichit, sans rupture : un hôte écrit pour la 0.1.x
+fonctionne tel quel.
+
+- **Délégué `connect`** (optionnel) : le geste de liaison part
+  entièrement chez l'hôte, qui rend les relations à poser —
+  existantes ou nouvelles, même dans le sens inverse du geste — sans
+  aucun panneau interne ; `null` annule ; pas de doublon entre deux
+  nœuds ; une relation sans `chemin` ressort dans
+  `nouvellesRelations`.
+- **`updateObject(objet)`** (façade et élément) : l'hôte transmet un
+  objet modifié, le dessin suit aussitôt dans toutes les vues, tel
+  que les règles le calculent, sans rechargement, sans événement
+  `changed`, `save()` inchangé ; refus nommant la clé (clé inconnue,
+  type figé, extrémités figées, objet invalide).
+- **Événement `selection` étendu** : la liste complète des éléments
+  sélectionnés (`elements`) et leur nombre (`nombre`) ; les champs
+  `cle`, `viewElementId`, `kind` gardent leur sens (premier élément).
+- **Boîte à outils tenue à jour** : le contexte du délégué `toolbox`
+  porte les clés retenues (`elements`) et posées dans la vue
+  (`elementsVue`) ; la boîte est redemandée quand cet ensemble change
+  (anti-rebond 300 ms) ; `refreshToolbox()` force l'appel.
+- **Groupes d'outils repliables** : chevron, nombre d'outils,
+  `aria-expanded`, état conservé par groupe ; le filtre texte montre
+  les correspondances même dans un groupe replié.
+- Le nom des éléments est désormais **en haut du bloc, centré**
+  (réglage d'Archi) : le libellé d'un conteneur reste lisible
+  au-dessus de ses enfants ; notes, cadres et jonctions inchangés.
+- Plus d'anneau de focus autour de la surface après un clic ; au
+  clavier, l'anneau aux couleurs du thème (`--ua-focus`) reste.
+
 ## 0.1.3 — 26 novembre 2026
 
 - Les panneaux latéraux se masquent entièrement : boîte à outils à
