@@ -146,6 +146,23 @@ describe('UrbanArchimateEditor', () => {
     });
   });
 
+  it('le focus de la surface venu du pointeur ne montre pas d\'anneau ; le clavier si', async () => {
+    editor = new UrbanArchimateEditor({ container });
+    await editor.load(exampleYaml);
+
+    const canvasHost = container.querySelector('.ua-canvas');
+    const svg = canvasHost.querySelector('svg');
+
+    // focus issu d'un geste pointeur : la modalité souris est marquée
+    canvasHost.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true }));
+    svg.dispatchEvent(new FocusEvent('focusin', { bubbles: true }));
+    expect(canvasHost.classList.contains('ua-canvas-focus-souris')).toBe(true);
+
+    // arrivée au clavier : la marque tombe, l'anneau du thème s'applique
+    window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Tab' }));
+    expect(canvasHost.classList.contains('ua-canvas-focus-souris')).toBe(false);
+  });
+
   it('read-only: renders, cannot modify, emits no changed event (critère 6)', async () => {
     editor = new UrbanArchimateEditor({ container, readOnly: true });
 

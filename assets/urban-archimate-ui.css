@@ -96,6 +96,13 @@
 /* One focus ring for the whole component, visible on keyboard only. */
 .ua-editeur :focus-visible {
   outline: 2px solid var(--ua-focus);
+}
+
+/* The drawing surface is focused by script on mouse interactions and
+   the browser counts that focus-visible: no ring when the focus came
+   from the pointer (the editor tracks the modality), ring on Tab. */
+.ua-canvas-focus-souris svg:focus-visible {
+  outline: none;
   outline-offset: 2px;
 }
 

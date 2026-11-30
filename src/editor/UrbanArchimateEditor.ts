@@ -106,6 +106,7 @@ export class UrbanArchimateEditor {
   private _resizeObserver: ResizeObserver | null = null;
   private _armedTool: ArmedTool | null = null;
   private _onEscape: ((event: KeyboardEvent) => void) | null = null;
+  private _onTab: ((event: KeyboardEvent) => void) | null = null;
   private _placing = false;
 
   constructor(options: EditorOptions) {
@@ -120,6 +121,26 @@ export class UrbanArchimateEditor {
     this._canvasHost.className = 'ua-canvas';
     this._canvasHost.style.flex = '1 1 auto';
     this._canvasHost.style.minHeight = '0';
+
+    // The drawing surface (the diagram-js svg) is focused by script on
+    // mouse interactions, and the browser then counts it focus-visible:
+    // the focus ring would show on every click. Track the input
+    // modality ourselves: ring on keyboard focus only (WCAG 2.4.7).
+    let focusParPointeur = false;
+    this._canvasHost.addEventListener('pointerdown', () => {
+      focusParPointeur = true;
+    }, true);
+    this._canvasHost.addEventListener('focusin', () => {
+      this._canvasHost.classList.toggle(
+        'ua-canvas-focus-souris', focusParPointeur);
+    });
+    this._onTab = (event: KeyboardEvent) => {
+      if (event.key === 'Tab') {
+        focusParPointeur = false;
+        this._canvasHost.classList.remove('ua-canvas-focus-souris');
+      }
+    };
+    window.addEventListener('keydown', this._onTab);
 
     root.style.display = 'flex';
 
@@ -959,6 +980,10 @@ export class UrbanArchimateEditor {
     if (this._onEscape) {
       window.removeEventListener('keydown', this._onEscape);
       this._onEscape = null;
+    }
+    if (this._onTab) {
+      window.removeEventListener('keydown', this._onTab);
+      this._onTab = null;
     }
     this._resizeObserver?.disconnect();
     this._resizeObserver = null;
