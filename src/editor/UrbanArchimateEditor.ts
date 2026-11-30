@@ -22,6 +22,8 @@ import type {
   ToolGroup
 } from '../contract/types.ts';
 
+import { OBJECT_KEY_PATTERN } from '../contract/types.ts';
+
 import { loadHydratedModel } from '../model/load.ts';
 import { applyRules } from '../rules/engine.ts';
 import { exportExchange } from '../exchange/export.ts';
@@ -51,7 +53,12 @@ import { Toolbox, type ArmedTool } from '../toolbox/Toolbox.ts';
 import { PropertyGrid } from '../property-grid/PropertyGrid.ts';
 import { ViewTabs } from '../view-tabs/ViewTabs.ts';
 
-import { archimateIdOf, schemasOf } from '../rules/engine.ts';
+import {
+  archimateIdOf,
+  indexRules,
+  schemasOf,
+  translateObject
+} from '../rules/engine.ts';
 
 export interface EditorOptions {
 
@@ -937,6 +944,139 @@ export class UrbanArchimateEditor {
       this._toolbox?.disarm();
       this._armedTool = null;
       this._canvasHost.style.cursor = '';
+    }
+  }
+
+  /**
+   * Replaces the data of an already-loaded object with the version
+   * the host sends, and refreshes the drawing at once — no reload,
+   * no `changed` event (the object belongs to the host), the saved
+   * model and graphics stay identical. Works in read-only mode too.
+   *
+   * Refuses, naming the key: an unknown key, a changed `type`, the
+   * changed ends of a relationship, an invalid object, or an update
+   * whose rules resolve to another ArchiMate type (reload instead).
+   */
+  updateObject(objet: CartographyObject): void {
+    if (!this._hydrated || !this._built) {
+      throw new Error('aucun modèle chargé');
+    }
+
+    if (!objet || typeof objet.cle !== 'string' ||
+        !OBJECT_KEY_PATTERN.test(objet.cle)) {
+      throw new Error(
+        `mise à jour refusée : clé absente ou mal formée (« ${
+          objet && objet.cle } »)`);
+    }
+
+    if (typeof objet.type !== 'string' || !objet.type) {
+      throw new Error(
+        `la mise à jour de « ${ objet.cle } » ne porte pas de type`);
+    }
+
+    const document = (this._hydrated.documents || [])
+      .find((doc) => doc.data && doc.data.cle === objet.cle);
+
+    if (!document) {
+      throw new Error(
+        `la clé « ${ objet.cle } » est inconnue du modèle chargé`);
+    }
+
+    const ancien = document.data;
+
+    if (objet.type !== ancien.type) {
+      throw new Error(
+        `le type de « ${ objet.cle } » est figé : « ${ ancien.type } » ` +
+        `ne peut pas devenir « ${ objet.type } »`);
+    }
+
+    const isRelationship = !!(ancien.source && ancien.cible);
+
+    if (isRelationship) {
+      if (objet.source !== ancien.source || objet.cible !== ancien.cible) {
+        throw new Error(
+          `les extrémités de la relation « ${ objet.cle } » sont figées : ` +
+          'rebrancher une relation n\'est pas une mise à jour de données');
+      }
+    } else if (objet.source || objet.cible) {
+      throw new Error(
+        `« ${ objet.cle } » est un élément : il ne porte ni source ni cible`);
+    }
+
+    // translate the new data through the same rules as the load;
+    // the engine refuses an object without an applicable block
+    const index = indexRules(this._hydrated.regles.data);
+    const schemas = schemasOf(this._hydrated);
+    const traduit = translateObject(objet, isRelationship, index, schemas);
+    const avant = translateObject(ancien, isRelationship, index, schemas);
+
+    const concept = this._built.elementsById[ archimateIdOf(objet.cle) ];
+
+    if (!concept) {
+      throw new Error(
+        `la clé « ${ objet.cle } » est inconnue du modèle chargé`);
+    }
+
+    if (traduit.archimateType !== concept.type) {
+      throw new Error(
+        `la mise à jour de « ${ objet.cle } » change son type ArchiMate ` +
+        `(« ${ concept.type } » → « ${ traduit.archimateType } ») : ` +
+        'rechargez le modèle pour ce changement');
+    }
+
+    // from here on, nothing can refuse: apply
+    document.data = objet;
+
+    concept.name = traduit.name;
+    concept.documentation = traduit.documentation;
+
+    if (isRelationship) {
+      // attributes the old data carried but the new one dropped go away
+      for (const attribut of Object.keys(avant.attributes)) {
+        if (!(attribut in traduit.attributes)) {
+          concept[ attribut ] = undefined;
+        }
+      }
+      for (const [ attribut, valeur ] of Object.entries(traduit.attributes)) {
+        concept[ attribut ] = valeur;
+      }
+    }
+
+    // refresh every node, connection and label of the current view
+    // that places this object (other views rebuild when opened)
+    const registry = this._viewer.get('elementRegistry');
+    const graphicsFactory = this._viewer.get('graphicsFactory');
+
+    const placesConcept = (element: any) => {
+      const porteur = element.labelTarget || element;
+      const businessObject = porteur.businessObject || {};
+
+      return businessObject.elementRef === concept ||
+        businessObject.relationshipRef === concept;
+    };
+
+    for (const element of registry.getAll()) {
+      if (!placesConcept(element)) {
+        continue;
+      }
+
+      element.name = traduit.name;
+
+      const gfx = registry.getGraphics(element);
+
+      if (gfx) {
+        graphicsFactory.update(
+          element.waypoints ? 'connection' : 'shape', element, gfx);
+      }
+    }
+
+    // a selected object shown in the built-in panel follows
+    const selection = this._viewer.get('selection', false);
+    const selected = selection && selection.get()[ 0 ];
+
+    if (selected && selected.businessObject &&
+        selected.businessObject.hostKey === objet.cle) {
+      this._showSelectionInGrid(objet.cle);
     }
   }
 

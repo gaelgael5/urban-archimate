@@ -146,6 +146,21 @@ attributs de base. Une valeur facultative vide n'est pas envoyée.
   chacune avec `cle` — absente pour une note ou un cadre —,
   `viewElementId` et `kind`), et `nombre`, le nombre d'éléments
   sélectionnés (`elements.length`).
+- **Mise à jour d'un objet chargé** : l'hôte, seule source des
+  objets, transmet la version modifiée par `updateObject(objet)` (sur
+  l'élément `<urban-archimate>` et sur la façade). L'objet complet du
+  contrat remplace les données de l'objet de même `cle`, et le dessin
+  suit aussitôt dans toutes les vues (libellé, attributs et propriétés
+  tels que les règles les calculent), sans rechargement : vue
+  courante, sélection, zoom et position restent tels quels. La mise à
+  jour n'émet pas `changed` et ne change ni le modèle enregistré ni
+  le graphique (`save()` rend la même chose qu'avant) ; elle
+  fonctionne aussi en lecture seule. La méthode refuse, avec une
+  erreur qui nomme la clé et sans rien modifier : une clé inconnue ou
+  mal formée, un `type` différent de celui chargé, une `source` ou
+  une `cible` différentes pour une relation, et une mise à jour dont
+  les règles résolvent un autre type ArchiMate (par exemple une
+  jonction qui change de sorte) — recharger le modèle dans ce cas.
 - **Thème** : voir ci-dessous.
 
 ## Thème
