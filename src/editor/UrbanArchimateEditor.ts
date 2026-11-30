@@ -343,20 +343,11 @@ export class UrbanArchimateEditor {
 
     const eventBus = this._viewer.get('eventBus');
 
-    eventBus.on('selection.changed', (event: any) => {
-      const selected = (event.newSelection && event.newSelection[ 0 ]) || null;
-
-      if (!selected) {
-        this._grid?.clear();
-        this._emit('selection', { cle: undefined, viewElementId: undefined, kind: null });
-        return;
-      }
-
+    // one selected element, as the selection event reports it
+    const selectionEntryOf = (selected: any) => {
       const businessObject = selected.businessObject || {};
 
-      this._showSelectionInGrid(businessObject.hostKey);
-
-      this._emit('selection', {
+      return {
         cle: businessObject.hostKey,
         viewElementId: businessObject.hostNodeId || businessObject.hostConnexionId,
         kind: businessObject.hostConnexionId
@@ -364,7 +355,27 @@ export class UrbanArchimateEditor {
           : (businessObject.type === 'Label'
             ? 'note'
             : (businessObject.type === 'Container' ? 'cadre' : 'node'))
-      });
+      };
+    };
+
+    eventBus.on('selection.changed', (event: any) => {
+      const elements = (event.newSelection || []).map(selectionEntryOf);
+
+      if (!elements.length) {
+        this._grid?.clear();
+        this._emit('selection', {
+          cle: undefined, viewElementId: undefined, kind: null,
+          elements: [], nombre: 0
+        });
+        return;
+      }
+
+      // the head fields keep describing the first selected element
+      const premier = elements[ 0 ];
+
+      this._showSelectionInGrid(premier.cle);
+
+      this._emit('selection', { ...premier, elements, nombre: elements.length });
     });
 
     if (!this._readOnly) {

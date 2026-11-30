@@ -138,8 +138,14 @@ attributs de base. Une valeur facultative vide n'est pas envoyée.
 - **Lecture seule** : option `readOnly` ; aucune modification possible
   et aucun événement de modification émis.
 - **Événements** : `changed` à chaque modification (indicateur
-  « modifié » de l'hôte) ; `selection` quand un élément ou une
-  connexion est sélectionné, avec la clé de l'objet.
+  « modifié » de l'hôte) ; `selection` à chaque changement de
+  sélection. Son détail porte le premier élément sélectionné (`cle`,
+  `viewElementId`, `kind` — `node`, `connection`, `note`, `cadre`, ou
+  `null` quand la sélection est vide), la liste complète `elements`
+  (une entrée par élément sélectionné, dans l'ordre de la sélection,
+  chacune avec `cle` — absente pour une note ou un cadre —,
+  `viewElementId` et `kind`), et `nombre`, le nombre d'éléments
+  sélectionnés (`elements.length`).
 - **Thème** : voir ci-dessous.
 
 ## Thème

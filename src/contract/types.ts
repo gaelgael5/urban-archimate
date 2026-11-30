@@ -410,17 +410,36 @@ export interface ChangedEvent {
   scope: string;
 }
 
-/** Emitted when an element or connection is selected. */
-export interface SelectionEvent {
+/** One selected element, as the selection event reports it. */
+export interface SelectionElement {
 
-  /** Key of the selected object, if the selection maps to one. */
+  /** Key of the selected object (absent for a note or a frame). */
   cle?: ObjectKey;
 
   /** Node or connection id in the view. */
   viewElementId?: string;
 
-  /** 'node' | 'connection' | 'note' | 'cadre' | null (cleared). */
+  /** 'node' | 'connection' | 'note' | 'cadre'. */
+  kind: string;
+}
+
+/** Emitted whenever the selection changes. */
+export interface SelectionEvent {
+
+  /** Key of the FIRST selected object, if the selection maps to one. */
+  cle?: ObjectKey;
+
+  /** Node or connection id of the FIRST selected element. */
+  viewElementId?: string;
+
+  /** Kind of the FIRST selected element, null when cleared. */
   kind?: string | null;
+
+  /** Every selected element, in diagram selection order. */
+  elements: SelectionElement[];
+
+  /** How many elements are selected (elements.length). */
+  nombre: number;
 }
 
 /** Event names used by the component. */
