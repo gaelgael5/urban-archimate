@@ -195,6 +195,51 @@ describe('boîte à outils fournie par l\'hôte', () => {
     expect(getComputedStyle(rouvrir).display).toBe('none');
   });
 
+  it('chaque groupe d\'outils se replie et se déplie par son en-tête, état conservé', async () => {
+    const groupe = (id) => [ ...container.querySelectorAll('.ua-toolbox-groupe') ]
+      .find((section) => section.querySelector('.ua-toolbox-groupe-titre')
+        .textContent.includes(id));
+
+    const application = groupe('Objets — Application');
+    const entete = application.querySelector('.ua-toolbox-groupe-titre');
+    const outil = application.querySelector('.ua-outil');
+
+    // déplié au chargement, avec le nombre d'outils
+    expect(entete.getAttribute('aria-expanded')).toBe('true');
+    expect(entete.querySelector('.ua-toolbox-compte').textContent).toBe('4');
+    expect(getComputedStyle(outil).display).not.toBe('none');
+
+    // replier : ses outils disparaissent, les autres groupes restent
+    entete.click();
+    expect(entete.getAttribute('aria-expanded')).toBe('false');
+    expect(getComputedStyle(outil).display).toBe('none');
+    expect(getComputedStyle(
+      groupe('Objets — Métier').querySelector('.ua-outil')).display)
+      .not.toBe('none');
+
+    // un filtre montre les outils correspondants même repliés
+    const recherche = container.querySelector('.ua-toolbox-recherche');
+    recherche.value = 'paiement';
+    recherche.dispatchEvent(new Event('input'));
+
+    const sousFiltre = groupe('Objets — Application');
+    expect(getComputedStyle(sousFiltre.querySelector('.ua-outil')).display)
+      .not.toBe('none');
+
+    // en l'effaçant, le groupe retrouve son état replié
+    recherche.value = '';
+    recherche.dispatchEvent(new Event('input'));
+    expect(getComputedStyle(
+      groupe('Objets — Application').querySelector('.ua-outil')).display)
+      .toBe('none');
+
+    // un changement de vue renvoie les mêmes groupes : état conservé
+    await editor.addVue('Essai', 'layered');
+    const apres = groupe('Objets — Application');
+    expect(apres.querySelector('.ua-toolbox-groupe-titre')
+      .getAttribute('aria-expanded')).toBe('false');
+  });
+
   it('la boîte à outils se redimensionne par sa poignée', () => {
     const toolbox = container.querySelector('.ua-toolbox');
     const poignee = toolbox.nextElementSibling;

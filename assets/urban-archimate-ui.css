@@ -125,6 +125,42 @@
   margin: 0 0 6px;
 }
 
+/* The group header is a button: a click folds or unfolds the group. */
+.ua-toolbox-groupe-titre {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  width: 100%;
+  padding: 0;
+  border: none;
+  background: none;
+  text-align: left;
+  cursor: pointer;
+}
+
+.ua-toolbox-groupe-titre:hover:not(:disabled) {
+  color: var(--ua-texte);
+}
+
+.ua-toolbox-groupe-titre:disabled {
+  cursor: default;
+  opacity: 0.6;
+}
+
+.ua-toolbox-chevron {
+  flex: 0 0 auto;
+  width: 0.9em;
+}
+
+.ua-toolbox-compte {
+  margin-left: auto;
+  font-weight: 400;
+}
+
+.ua-toolbox-groupe-replie .ua-outil {
+  display: none;
+}
+
 .ua-toolbox-recherche,
 .ua-grille-champ,
 .ua-vue-ajout-formulaire input,
