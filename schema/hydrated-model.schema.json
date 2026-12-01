@@ -94,7 +94,19 @@
         "title": { "type": "string" },
         "x-archimate": { "type": "string", "minLength": 1 },
         "properties": { "type": "object" },
-        "required": { "type": "array", "items": { "type": "string" } }
+        "required": { "type": "array", "items": { "type": "string" } },
+        "x-etiquettes": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "valeur": { "type": "string", "minLength": 1 },
+              "couleur": { "type": "string" }
+            },
+            "required": [ "valeur" ],
+            "additionalProperties": false
+          }
+        }
       },
       "required": [ "x-archimate" ]
     },
@@ -235,15 +247,21 @@
             "additionalProperties": false
           }
         },
-        "libelle": {
+        "libelle": { "$ref": "#/$defs/geometrieLibelle" },
+        "libelles": {
           "type": "object",
-          "properties": {
-            "position": { "type": "number", "minimum": 0, "maximum": 1 },
-            "dx": { "type": "number" },
-            "dy": { "type": "number" }
-          },
-          "additionalProperties": false
+          "propertyNames": { "pattern": "^[1-9][0-9]*$" },
+          "additionalProperties": { "$ref": "#/$defs/geometrieLibelle" }
         }
+      },
+      "additionalProperties": false
+    },
+    "geometrieLibelle": {
+      "type": "object",
+      "properties": {
+        "position": { "type": "number", "minimum": 0, "maximum": 1 },
+        "dx": { "type": "number" },
+        "dy": { "type": "number" }
       },
       "additionalProperties": false
     }

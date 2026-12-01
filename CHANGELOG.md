@@ -3,6 +3,26 @@
 Versionnage sémantique. Le paquet est publié sur PyPI
 (`pip install urban-archimate==x.y.z`) à chaque étiquette `vx.y.z`.
 
+## 0.2.2 — 1er décembre 2026
+
+- **Correctif important** : déplacer un objet seul à la souris ne met
+  plus son nœud deux fois dans la vue (`save()` rendait deux nœuds de
+  même identifiant, que l'hôte refusait). La règle de déplacement ne
+  traite plus le dépôt sur le fond de la vue comme une attache, les
+  ajouts à l'arbre sémantique sont gardés contre les doublons, et le
+  filet hérité qui re-supprimait pendant un annuler les connexions
+  entre un nœud et son hôte — bloquant la pile d'annulation — est
+  retiré.
+- Le JSON Schema publié (`hydrated-model.schema.json`) déclare
+  `libelles` (positions des étiquettes de rang ≥ 1) et
+  `x-etiquettes` : un hôte qui valide le graphique n'en refuse plus
+  un que le composant a produit.
+- **Boîte à outils en accordéon** (attribut `toolbox-accordeon`,
+  option `toolboxAccordeon`) : tous les groupes repliés au chargement
+  et au plus un ouvert à la fois ; le groupe ouvert survit aux
+  rafraîchissements tant qu'il existe. Sans le réglage, comportement
+  inchangé.
+
 ## 0.2.1 — 1er décembre 2026
 
 - **Étiquettes sur les relations** : une connexion dont la relation a

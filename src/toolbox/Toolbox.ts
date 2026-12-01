@@ -23,6 +23,13 @@ export interface ToolboxOptions {
 
   /** Called when the panel is collapsed (true) or reopened (false). */
   onCollapse?: (repliee: boolean) => void;
+
+  /**
+   * Accordion mode: every group starts collapsed, opening one folds
+   * the one that was open (at most one open at a time). Off by
+   * default: groups are independent and start open.
+   */
+  accordeon?: boolean;
 }
 
 /**
@@ -43,6 +50,10 @@ export class Toolbox {
 
   /** Collapsed groups, by ToolGroup id — survives setGroups. */
   private _groupesReplies = new Set<string>();
+
+  /** Accordion mode: the only open group (null: all collapsed). */
+  private _accordeon = false;
+  private _groupeOuvert: string | null = null;
   private _armed: { element: HTMLElement, tool: ArmedTool } | null = null;
   private _armMessage = '';
   private _suppressClick = false;
@@ -55,6 +66,7 @@ export class Toolbox {
     this._onArm = options.onArm;
     this._onDrop = options.onDrop;
     this._onCollapse = options.onCollapse;
+    this._accordeon = !!options.accordeon;
 
     this._container.classList.add('ua-toolbox');
 
@@ -97,7 +109,27 @@ export class Toolbox {
   /** Replaces the host groups (after load or a view change). */
   setGroups(groups: ToolGroup[]): void {
     this._groups = groups || [];
+
+    // accordion: the open group stays open while it still exists;
+    // gone, everything is collapsed (new groups arrive collapsed)
+    if (this._accordeon && this._groupeOuvert !== null) {
+      const ids = this._groups.map((group) => group.id || group.libelle || '');
+      ids.push('__vue');
+
+      if (!ids.includes(this._groupeOuvert)) {
+        this._groupeOuvert = null;
+      }
+    }
+
     this._render();
+  }
+
+  /** Accordion mode: collapses every group (used on a model load). */
+  collapseAll(): void {
+    if (this._accordeon) {
+      this._groupeOuvert = null;
+      this._render();
+    }
   }
 
   /** Shows the busy indicator while the host answers a drop. */
@@ -287,8 +319,9 @@ export class Toolbox {
 
     // a matching filter shows its tools even in a collapsed group;
     // clearing it brings each group back to its remembered state
-    const replie = !this._filter &&
-      (this._groupesReplies.has(id) || !entries.length);
+    const replie = !this._filter && (this._accordeon
+      ? (id !== this._groupeOuvert || !entries.length)
+      : (this._groupesReplies.has(id) || !entries.length));
 
     const section = document.createElement('div');
     section.className = 'ua-toolbox-groupe' +
@@ -314,9 +347,27 @@ export class Toolbox {
     compte.textContent = String(entries.length);
     header.appendChild(compte);
 
+    header.dataset.groupe = id;
+
     header.addEventListener('click', () => {
       if (this._filter) {
         return; // le filtre prime : les états reviennent en l'effaçant
+      }
+
+      if (this._accordeon) {
+        // ouvrir un groupe replie celui qui était ouvert
+        this._groupeOuvert = this._groupeOuvert === id ? null : id;
+        this._render();
+
+        // le re-rendu ne doit pas perdre le focus clavier
+        for (const bouton of this._list.querySelectorAll<HTMLElement>(
+          '.ua-toolbox-groupe-titre')) {
+          if (bouton.dataset.groupe === id) {
+            bouton.focus();
+            break;
+          }
+        }
+        return;
       }
 
       const nouveau = !this._groupesReplies.has(id);
