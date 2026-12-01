@@ -14,8 +14,10 @@ import { makeResizablePanel } from './resize.ts';
 
 import {
   createLabelsForConnection,
+  defaultGeometries,
   labelBounds,
   labelCenter,
+  labelMarges,
   resolveLabels,
   storedGeometry,
   type ResolvedLabel
@@ -745,10 +747,14 @@ export class UrbanArchimateEditor {
   }
 
   /**
-   * The labels of one connection: the `x-etiquettes` of its relation
-   * type schema, or the relation name alone.
+   * The labels of one connection — the `x-etiquettes` of its relation
+   * type schema, or the relation name alone — with the sanitized
+   * margins of every configured entry (drawn or not).
    */
-  private _labelsForConnection(connection: any): (ResolvedLabel | null)[] {
+  private _labelsForConnection(connection: any): {
+    labels: (ResolvedLabel | null)[],
+    marges: { haute: number, basse: number }[]
+  } {
     const businessObject = connection.businessObject || {};
     const cle = businessObject.hostKey;
 
@@ -762,8 +768,11 @@ export class UrbanArchimateEditor {
       ? schemasOf(this._hydrated).get(objet.type)
       : undefined;
 
-    return resolveLabels(
-      objet, schema, businessObject.relationshipRef?.name);
+    return {
+      labels: resolveLabels(
+        objet, schema, businessObject.relationshipRef?.name),
+      marges: labelMarges(schema)
+    };
   }
 
   /**
@@ -775,16 +784,17 @@ export class UrbanArchimateEditor {
       return;
     }
 
-    const labels = this._labelsForConnection(connection);
+    const { labels, marges } = this._labelsForConnection(connection);
     const modeling = this._viewer.get('modeling', false);
 
     if (!modeling) {
-      createLabelsForConnection(this._viewer, connection, labels);
+      createLabelsForConnection(this._viewer, connection, labels, marges);
       return;
     }
 
     const registry = this._viewer.get('elementRegistry');
     const textRenderer = this._viewer.get('textRenderer', false);
+    const defauts = defaultGeometries(marges, labels.length);
 
     labels.forEach((etiquette, rang) => {
       if (!etiquette) {
@@ -800,8 +810,10 @@ export class UrbanArchimateEditor {
       const centre = labelCenter(
         connection.waypoints,
         storedGeometry(connection.businessObject, rang),
-        rang);
-      const bounds = labelBounds(textRenderer, etiquette.texte, centre);
+        rang,
+        defauts[ rang ]);
+      const bounds = labelBounds(
+        textRenderer, etiquette.texte, centre, !!etiquette.fond);
 
       modeling.createLabel(connection, centre, {
         id,
@@ -809,6 +821,8 @@ export class UrbanArchimateEditor {
         name: etiquette.texte,
         uaRang: rang,
         uaCouleur: etiquette.couleur,
+        uaFond: etiquette.fond,
+        uaDefaut: defauts[ rang ],
         width: bounds.width,
         height: bounds.height
       });
@@ -826,8 +840,8 @@ export class UrbanArchimateEditor {
     for (const element of registry.getAll()) {
       if (element.waypoints && element.businessObject &&
           element.businessObject.hostConnexionId) {
-        createLabelsForConnection(
-          this._viewer, element, this._labelsForConnection(element));
+        const { labels, marges } = this._labelsForConnection(element);
+        createLabelsForConnection(this._viewer, element, labels, marges);
       }
     }
   }

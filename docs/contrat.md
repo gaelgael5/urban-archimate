@@ -164,6 +164,28 @@ attributs de base. Une valeur facultative vide n'est pas envoyée.
   valeur était vide au montage de la vue apparaît à la prochaine
   ouverture de la vue. En lecture seule, les étiquettes s'affichent
   aux positions enregistrées.
+
+  Chaque entrée de `x-etiquettes` accepte trois clés facultatives de
+  plus : **`fond`** (couleur CSS du fond, même convention que
+  `couleur`) dessine un rectangle derrière le texte, ajusté au texte
+  avec un petit retrait fixe choisi par le composant — le rectangle
+  fait partie de l'étiquette : cliquer ou glisser dessus revient à
+  cliquer ou glisser l'étiquette ; **`marge_haute`** et
+  **`marge_basse`** (pixels, entiers ≥ 0) ajoutent de l'espace
+  au-dessus et au-dessous de l'étiquette dans l'empilement par
+  défaut : la première étiquette est au-dessus du trait, sa
+  `marge_basse` l'éloigne du trait vers le haut et sa `marge_haute`
+  est sans effet ; les suivantes sont sous le trait, et l'écart entre
+  deux voisines est la `marge_basse` de celle du dessus plus la
+  `marge_haute` de celle du dessous, en plus du pas de base. La place
+  par défaut d'une étiquette compte les marges de toutes celles qui
+  la précèdent dans la liste, dessinées ou non. Les marges ne
+  changent que la place par défaut : une étiquette déplacée à la
+  souris garde sa position enregistrée. Sans ces clés, les positions
+  sont exactement celles des versions précédentes. Une valeur
+  illisible (marge négative ou non numérique, `fond` vide) compte
+  comme absente, sans refuser le modèle : le contrôle des valeurs est
+  à la charge de l'hôte.
 - **Création de relation déléguée à l'hôte** : avec le délégué
   optionnel `connect(cleSource, cleCible)`, le geste de liaison part
   entièrement chez l'hôte — le composant n'ouvre plus aucun panneau

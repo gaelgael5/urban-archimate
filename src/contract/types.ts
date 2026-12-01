@@ -110,6 +110,30 @@ export interface TypeLabel {
    * `var(--ua-accent)`); default: the notation text color.
    */
   couleur?: string;
+
+  /**
+   * CSS color of the label background (host data, same convention as
+   * `couleur`). The component draws a rectangle fitted to the text
+   * with a small fixed inset; the rectangle is part of the label
+   * (clicking or dragging it is clicking or dragging the label).
+   * Absent or empty: no background.
+   */
+  fond?: string;
+
+  /**
+   * Space in pixels (integer ≥ 0) added above the label in the
+   * default stack. The first label sits above the line, so its
+   * `marge_haute` has no effect. An unreadable value counts as 0.
+   */
+  marge_haute?: number;
+
+  /**
+   * Space in pixels (integer ≥ 0) added below the label in the
+   * default stack. On the first label (above the line) it pushes the
+   * label further up, away from the line. An unreadable value counts
+   * as 0.
+   */
+  marge_basse?: number;
 }
 
 // ---------------------------------------------------------------------------

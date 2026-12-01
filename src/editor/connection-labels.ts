@@ -26,7 +26,16 @@ import { resolveRuleValue } from '../rules/paths.ts';
 export interface ResolvedLabel {
   texte: string;
   couleur?: string;
+  fond?: string;
 }
+
+/**
+ * Fixed inset of the background rectangle around the text (the
+ * renderer shifts the text by the same amount, so the rectangle is
+ * the label bounds). Not configurable: the ticket leaves the inset
+ * to the component.
+ */
+export const RETRAIT_FOND = { x: 4, y: 2 };
 
 /**
  * Resolves the labels of a relation: the `x-etiquettes` of its type
@@ -49,13 +58,78 @@ export function resolveLabels(
 
       const texte = raw === undefined || raw === null ? '' : String(raw);
 
+      // an unreadable `fond` (empty, not a string) counts as absent
+      const fond = typeof etiquette.fond === 'string' &&
+        etiquette.fond.trim() ? etiquette.fond : undefined;
+
       return texte
-        ? { texte, couleur: etiquette.couleur }
+        ? { texte, couleur: etiquette.couleur, fond }
         : null;
     });
   }
 
   return fallbackName ? [ { texte: fallbackName } ] : [];
+}
+
+/**
+ * Sanitized margins (pixels ≥ 0) of every configured label of the
+ * type, empty entries included: the default place of a label counts
+ * the margins of all the entries before it, drawn or not. An
+ * unreadable value (negative, not a number) counts as 0.
+ */
+export function labelMarges(
+    schema: TypeSchema | undefined
+): { haute: number, basse: number }[] {
+
+  const configured = schema && schema[ 'x-etiquettes' ];
+
+  if (!configured || !Array.isArray(configured)) {
+    return [];
+  }
+
+  const lire = (valeur: unknown): number => {
+    const nombre = Number(valeur);
+    return Number.isFinite(nombre) && nombre > 0 ? Math.floor(nombre) : 0;
+  };
+
+  return configured.map((etiquette) => ({
+    haute: lire(etiquette.marge_haute),
+    basse: lire(etiquette.marge_basse)
+  }));
+}
+
+/**
+ * Default geometry of every rank, margins folded into the stack:
+ * the first label sits above the line (its `marge_basse` pushes it
+ * further up, its `marge_haute` has no effect); the others stack
+ * below, each pushed down by its own `marge_haute` and the
+ * `marge_basse` of the label above it. Without margins this is
+ * exactly `defaultGeometry(rang)`.
+ */
+export function defaultGeometries(
+    marges: { haute: number, basse: number }[],
+    nombre: number
+): Required<LabelGeometry>[] {
+
+  const result: Required<LabelGeometry>[] = [];
+  let dy = 0;
+
+  for (let rang = 0; rang < nombre; rang++) {
+    const marge = marges[ rang ] || { haute: 0, basse: 0 };
+
+    if (rang === 0) {
+      dy = -10 - marge.basse;
+    } else if (rang === 1) {
+      dy = 6 + marge.haute;
+    } else {
+      const precedente = marges[ rang - 1 ] || { haute: 0, basse: 0 };
+      dy = dy + 16 + precedente.basse + marge.haute;
+    }
+
+    result.push({ position: 0.5, dx: 0, dy });
+  }
+
+  return result;
 }
 
 /** The point at ratio `t` (0..1) of the length of a polyline. */
@@ -115,16 +189,17 @@ export function storedGeometry(
 export function labelCenter(
     waypoints: { x: number, y: number }[],
     geometrie: LabelGeometry | undefined,
-    rang: number
+    rang: number,
+    defaut?: Required<LabelGeometry>
 ): { x: number, y: number } {
 
-  const defaut = defaultGeometry(rang);
-  const position = geometrie?.position ?? defaut.position;
+  const reference = defaut || defaultGeometry(rang);
+  const position = geometrie?.position ?? reference.position;
   const milieu = midpointAt(waypoints, position);
 
   return {
-    x: milieu.x + (geometrie?.dx ?? defaut.dx),
-    y: milieu.y + (geometrie?.dy ?? defaut.dy)
+    x: milieu.x + (geometrie?.dx ?? reference.dx),
+    y: milieu.y + (geometrie?.dy ?? reference.dy)
   };
 }
 
@@ -141,8 +216,14 @@ export function writeLabelGeometry(connection: any, label: any): void {
   }
 
   const rang: number = label.uaRang;
+
+  // the default place of this label, margins included (stamped on
+  // the label at creation); without it, the margin-less default
+  const defaut: Required<LabelGeometry> =
+    label.uaDefaut || defaultGeometry(rang);
+
   const avant = storedGeometry(viewConnection, rang);
-  const position = avant?.position ?? defaultGeometry(rang).position;
+  const position = avant?.position ?? defaut.position;
   const milieu = midpointAt(connection.waypoints, position);
 
   // `|| 0` turns Math.round's -0 into 0, so saves compare equal
@@ -151,8 +232,6 @@ export function writeLabelGeometry(connection: any, label: any): void {
     dx: Math.round(label.x + label.width / 2 - milieu.x) || 0,
     dy: Math.round(label.y + label.height / 2 - milieu.y) || 0
   };
-
-  const defaut = defaultGeometry(rang);
   const uaLabels = viewConnection.uaLabels || (viewConnection.uaLabels = {});
 
   // the label center rounds to the pixel: within one pixel of its
@@ -171,11 +250,17 @@ export function writeLabelGeometry(connection: any, label: any): void {
   }
 }
 
-/** Bounds of a label around its center, measured by the renderer. */
+/**
+ * Bounds of a label around its center, measured by the renderer.
+ * With a background (`fond`) the bounds grow by the fixed inset on
+ * every side, so the rectangle IS the label: clicking or dragging it
+ * hits the label, and the center stays the center of the text.
+ */
 export function labelBounds(
     textRenderer: any,
     texte: string,
-    centre: { x: number, y: number }
+    centre: { x: number, y: number },
+    avecFond = false
 ): { x: number, y: number, width: number, height: number } {
 
   let dimensions = { width: 90, height: 20 };
@@ -189,11 +274,16 @@ export function labelBounds(
     }
   }
 
+  const width = Math.ceil(dimensions.width) +
+    (avecFond ? RETRAIT_FOND.x * 2 : 0);
+  const height = Math.ceil(dimensions.height) +
+    (avecFond ? RETRAIT_FOND.y * 2 : 0);
+
   return {
-    x: Math.round(centre.x - dimensions.width / 2),
-    y: Math.round(centre.y - dimensions.height / 2),
-    width: Math.ceil(dimensions.width),
-    height: Math.ceil(dimensions.height)
+    x: Math.round(centre.x - width / 2),
+    y: Math.round(centre.y - height / 2),
+    width,
+    height
   };
 }
 
@@ -204,7 +294,8 @@ export function labelBounds(
 export function createLabelsForConnection(
     viewer: any,
     connection: any,
-    labels: (ResolvedLabel | null)[]
+    labels: (ResolvedLabel | null)[],
+    marges: { haute: number, basse: number }[] = []
 ): void {
 
   if (!labels.some(Boolean)) {
@@ -220,6 +311,8 @@ export function createLabelsForConnection(
     ? (canvas.findRoot(connection) || connection.parent)
     : connection.parent;
 
+  const defauts = defaultGeometries(marges, labels.length);
+
   labels.forEach((etiquette, rang) => {
     if (!etiquette) {
       return;
@@ -234,7 +327,8 @@ export function createLabelsForConnection(
     const centre = labelCenter(
       connection.waypoints,
       storedGeometry(connection.businessObject, rang),
-      rang);
+      rang,
+      defauts[ rang ]);
 
     const label = elementFactory.createLabel({
       id,
@@ -243,7 +337,9 @@ export function createLabelsForConnection(
       name: etiquette.texte,
       uaRang: rang,
       uaCouleur: etiquette.couleur,
-      ...labelBounds(textRenderer, etiquette.texte, centre)
+      uaFond: etiquette.fond,
+      uaDefaut: defauts[ rang ],
+      ...labelBounds(textRenderer, etiquette.texte, centre, !!etiquette.fond)
     });
 
     canvas.addShape(label, parent);
