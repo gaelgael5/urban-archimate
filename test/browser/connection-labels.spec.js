@@ -157,8 +157,8 @@ describe('étiquettes des relations', () => {
 
     const libelle = apres.graphique.vues[ 'VUE-1' ].connexions.C1.libelle;
     expect(libelle.position).toBe(0.5);
-    expect(libelle.dx).toBe(30);
-    // la hauteur du texte étant impaire, le centre s'arrondit au pixel
+    // le texte se mesure à la police près : le centre s'arrondit au pixel
+    expect(Math.abs(libelle.dx - 30)).toBeLessThanOrEqual(1);
     expect(Math.abs(libelle.dy - 10)).toBeLessThanOrEqual(1);
 
     // annuler puis refaire redonne exactement le même graphique
