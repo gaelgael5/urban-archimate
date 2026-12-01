@@ -1,6 +1,6 @@
 {
   "name": "urban-archimate",
-  "version": "0.2.3",
+  "version": "0.2.4",
   "description": "ArchiMate diagram editor web component built on diagram-js. Based on archimate-js by Vincent Boulet (MIT).",
   "type": "module",
   "main": "index.js",
