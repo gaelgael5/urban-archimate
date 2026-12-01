@@ -17,6 +17,11 @@ import ContextPadModule from 'diagram-js/lib/features/context-pad/index.js';
 import RuleProvider from 'diagram-js/lib/features/rules/RuleProvider.js';
 import CommandInterceptor from 'diagram-js/lib/command/CommandInterceptor.js';
 
+import {
+  hasPrimaryModifier,
+  isPrimaryButton
+} from 'diagram-js/lib/util/Mouse.js';
+
 import { midpointAt, writeLabelGeometry } from './connection-labels.ts';
 
 /** Set by the editor facade: receives (sourceShape, targetShape). */
@@ -235,14 +240,51 @@ inherits(UaLabelGeometryBehavior, CommandInterceptor as any);
 
 UaLabelGeometryBehavior.$inject = [ 'eventBus', 'modeling' ];
 
+/**
+ * Ctrl + click (Cmd + click on macOS) adds an element to the
+ * selection or removes it, like Shift + click. diagram-js only
+ * listens to the Shift modifier, so this runs ahead of its
+ * SelectionBehavior (priority 1500 > default 1000) and stops the
+ * event once handled. Ctrl + drag and the lasso keep their behavior:
+ * a drag never ends in an `element.click`.
+ */
+function UaPrimaryClickSelection(
+    this: any, eventBus: any, selection: any, canvas: any) {
+
+  eventBus.on('element.click', 1500, (event: any) => {
+    if (!isPrimaryButton(event) || !hasPrimaryModifier(event)) {
+      return;
+    }
+
+    const element = event.element;
+
+    // a Ctrl + click on the view background keeps the default
+    // behavior (plain click: the selection empties)
+    if (!element || element === canvas.getRootElement()) {
+      return;
+    }
+
+    if (selection.isSelected(element)) {
+      selection.deselect(element);
+    } else {
+      selection.select(element, true);
+    }
+
+    event.stopPropagation();
+  });
+}
+
+UaPrimaryClickSelection.$inject = [ 'eventBus', 'selection', 'canvas' ];
+
 export default {
   __depends__: [ ContextPadModule ],
   __init__: [
     'uaContextPadProvider', 'uaConnectBehavior', 'uaReconnectRule',
-    'uaLabelGeometryBehavior'
+    'uaLabelGeometryBehavior', 'uaPrimaryClickSelection'
   ],
   uaContextPadProvider: [ 'type', UaContextPadProvider ],
   uaConnectBehavior: [ 'type', UaConnectBehavior ],
   uaReconnectRule: [ 'type', UaReconnectRule ],
-  uaLabelGeometryBehavior: [ 'type', UaLabelGeometryBehavior ]
+  uaLabelGeometryBehavior: [ 'type', UaLabelGeometryBehavior ],
+  uaPrimaryClickSelection: [ 'type', UaPrimaryClickSelection ]
 };
