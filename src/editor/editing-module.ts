@@ -188,6 +188,21 @@ function UaLabelGeometryBehavior(this: any, eventBus: any, modeling: any) {
   this.executed([ 'shape.move' ], syncMovedLabel);
   this.reverted([ 'shape.move' ], syncMovedLabel);
 
+  // undoing a node move reverts the labels BEFORE the connection
+  // waypoints, so the geometry written then is relative to the
+  // not-yet-reverted midpoint: recompute once the waypoints are back
+  this.reverted(
+    [ 'connection.layout', 'connection.updateWaypoints' ],
+    (event: any) => {
+      const connection = event.context.connection;
+
+      for (const label of (connection && connection.labels) || []) {
+        if (label.uaRang !== undefined && label.parent) {
+          writeLabelGeometry(connection, label);
+        }
+      }
+    });
+
   this.postExecuted(
     [ 'connection.layout', 'connection.updateWaypoints' ],
     (event: any) => {

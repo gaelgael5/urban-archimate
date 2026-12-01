@@ -3,6 +3,32 @@
 Versionnage sémantique. Le paquet est publié sur PyPI
 (`pip install urban-archimate==x.y.z`) à chaque étiquette `vx.y.z`.
 
+## 0.2.3 — 1er décembre 2026
+
+- **Correctif important** : glisser un objet à la souris le déplace à
+  nouveau (régression de la 0.2.2 : la règle de déplacement refusait
+  la vue comme cible, le geste ne faisait plus rien). Glisser une
+  sélection de plusieurs objets (Maj+clic) les déplace tous — ce
+  geste n'avait jamais marché. Le correctif des nœuds en double de la
+  0.2.2 reste acquis.
+- Annuler un déplacement de nœud rend un graphique exact : la
+  géométrie des étiquettes de connexion n'est plus réécrite par
+  rapport à un milieu de ligne pas encore rétabli.
+- **Étiquettes des relations : fond et marges, par étiquette.**
+  Chaque entrée de `x-etiquettes` accepte trois clés facultatives de
+  plus : `fond` (couleur CSS) dessine un rectangle derrière le texte,
+  ajusté au texte avec un petit retrait fixe — le rectangle fait
+  partie de l'étiquette, cliquer ou glisser dessus revient à cliquer
+  ou glisser l'étiquette ; `marge_haute` et `marge_basse` (pixels,
+  entiers ≥ 0) espacent les étiquettes dans l'empilement par défaut
+  (la première est au-dessus du trait : sa `marge_basse` l'éloigne
+  vers le haut ; les suivantes descendent de leur `marge_haute` plus
+  la `marge_basse` de la voisine du dessus, marges des entrées non
+  dessinées comprises). Sans ces clés, les positions restent celles
+  de la 0.2.1 ; une étiquette déplacée à la souris garde sa position
+  enregistrée ; une valeur illisible compte comme absente sans
+  refuser le modèle.
+
 ## 0.2.2 — 1er décembre 2026
 
 - **Correctif important** : déplacer un objet seul à la souris ne met
