@@ -15,9 +15,9 @@ import { makeResizablePanel } from './resize.ts';
 import {
   createLabelsForConnection,
   defaultGeometries,
-  labelBounds,
   labelCenter,
   labelMarges,
+  measureLabel,
   resolveLabels,
   storedGeometry,
   type ResolvedLabel
@@ -794,7 +794,13 @@ export class UrbanArchimateEditor {
 
     const registry = this._viewer.get('elementRegistry');
     const textRenderer = this._viewer.get('textRenderer', false);
-    const defauts = defaultGeometries(marges, labels.length);
+
+    // the default stack needs every REAL height (empty slots count 0)
+    const mesures = labels.map((etiquette) => etiquette
+      ? measureLabel(textRenderer, etiquette.texte, !!etiquette.fond)
+      : null);
+    const defauts = defaultGeometries(
+      marges, mesures.map((mesure) => mesure ? mesure.height : 0));
 
     labels.forEach((etiquette, rang) => {
       if (!etiquette) {
@@ -812,8 +818,7 @@ export class UrbanArchimateEditor {
         storedGeometry(connection.businessObject, rang),
         rang,
         defauts[ rang ]);
-      const bounds = labelBounds(
-        textRenderer, etiquette.texte, centre, !!etiquette.fond);
+      const mesure = mesures[ rang ]!;
 
       modeling.createLabel(connection, centre, {
         id,
@@ -823,8 +828,8 @@ export class UrbanArchimateEditor {
         uaCouleur: etiquette.couleur,
         uaFond: etiquette.fond,
         uaDefaut: defauts[ rang ],
-        width: bounds.width,
-        height: bounds.height
+        width: mesure.width,
+        height: mesure.height
       });
     });
   }

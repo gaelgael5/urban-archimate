@@ -99,37 +99,93 @@ export function labelMarges(
 }
 
 /**
- * Default geometry of every rank, margins folded into the stack:
- * the first label sits above the line (its `marge_basse` pushes it
- * further up, its `marge_haute` has no effect); the others stack
- * below, each pushed down by its own `marge_haute` and the
- * `marge_basse` of the label above it. Without margins this is
- * exactly `defaultGeometry(rang)`.
+ * Base gap between the line and the nearest label edge on each side
+ * (the line stroke has a thickness; edge to edge, labels would sit
+ * on it). Margins add to it.
+ */
+export const ECART_BASE = 3;
+
+/**
+ * Default geometry of every rank, computed from the REAL height of
+ * each label (lines and background included), so labels never
+ * overlap each other or the line:
+ *
+ * - the first label sits above the line, placed by its bottom edge:
+ *   `marge_basse` is the extra gap between that edge and the line
+ *   (`marge_haute` has nothing above it, no effect);
+ * - the others stack below the line, edge to edge: the gap between
+ *   two neighbours is the `marge_basse` of the one above plus the
+ *   `marge_haute` of the one below;
+ * - an empty slot (label not drawn) contributes its margins but no
+ *   height, so stored positions stay attached to the right rank.
  */
 export function defaultGeometries(
     marges: { haute: number, basse: number }[],
-    nombre: number
+    hauteurs: number[]
 ): Required<LabelGeometry>[] {
 
   const result: Required<LabelGeometry>[] = [];
-  let dy = 0;
 
-  for (let rang = 0; rang < nombre; rang++) {
+  // distance already used below the line (down to the last edge)
+  let dessous = ECART_BASE;
+
+  for (let rang = 0; rang < hauteurs.length; rang++) {
     const marge = marges[ rang ] || { haute: 0, basse: 0 };
+    const hauteur = hauteurs[ rang ] || 0;
 
     if (rang === 0) {
-      dy = -10 - marge.basse;
-    } else if (rang === 1) {
-      dy = 6 + marge.haute;
+      // above the line, placed by the bottom edge
+      const dy = -(ECART_BASE + marge.basse + hauteur / 2);
+      result.push({ position: 0.5, dx: 0, dy: Math.round(dy) || 0 });
     } else {
-      const precedente = marges[ rang - 1 ] || { haute: 0, basse: 0 };
-      dy = dy + 16 + precedente.basse + marge.haute;
+      const bordHaut = dessous + marge.haute;
+      result.push({
+        position: 0.5,
+        dx: 0,
+        dy: Math.round(bordHaut + hauteur / 2) || 0
+      });
+      dessous = bordHaut + hauteur + marge.basse;
     }
-
-    result.push({ position: 0.5, dx: 0, dy });
   }
 
   return result;
+}
+
+/** Measured size of a label's text (background inset included). */
+export function measureLabel(
+    textRenderer: any,
+    texte: string,
+    avecFond = false
+): { width: number, height: number } {
+
+  let dimensions = { width: 90, height: 20 };
+
+  if (textRenderer && textRenderer.getExternalLabelBounds) {
+    try {
+      dimensions = textRenderer.getExternalLabelBounds(
+        { x: 0, y: 0, width: 90, height: 30 }, texte);
+    } catch {
+      // keep the fallback dimensions
+    }
+  }
+
+  return {
+    width: Math.ceil(dimensions.width) + (avecFond ? RETRAIT_FOND.x * 2 : 0),
+    height: Math.ceil(dimensions.height) + (avecFond ? RETRAIT_FOND.y * 2 : 0)
+  };
+}
+
+/** Places a measured label around its center. */
+export function boundsAt(
+    mesure: { width: number, height: number },
+    centre: { x: number, y: number }
+): { x: number, y: number, width: number, height: number } {
+  return {
+    x: Math.round(centre.x - mesure.width / 2),
+    y: Math.round(centre.y - mesure.height / 2),
+    width: mesure.width,
+    height: mesure.height
+  };
 }
 
 /** The point at ratio `t` (0..1) of the length of a polyline. */
@@ -262,29 +318,7 @@ export function labelBounds(
     centre: { x: number, y: number },
     avecFond = false
 ): { x: number, y: number, width: number, height: number } {
-
-  let dimensions = { width: 90, height: 20 };
-
-  if (textRenderer && textRenderer.getExternalLabelBounds) {
-    try {
-      dimensions = textRenderer.getExternalLabelBounds(
-        { x: 0, y: 0, width: 90, height: 30 }, texte);
-    } catch {
-      // keep the fallback dimensions
-    }
-  }
-
-  const width = Math.ceil(dimensions.width) +
-    (avecFond ? RETRAIT_FOND.x * 2 : 0);
-  const height = Math.ceil(dimensions.height) +
-    (avecFond ? RETRAIT_FOND.y * 2 : 0);
-
-  return {
-    x: Math.round(centre.x - width / 2),
-    y: Math.round(centre.y - height / 2),
-    width,
-    height
-  };
+  return boundsAt(measureLabel(textRenderer, texte, avecFond), centre);
 }
 
 /**
@@ -311,7 +345,12 @@ export function createLabelsForConnection(
     ? (canvas.findRoot(connection) || connection.parent)
     : connection.parent;
 
-  const defauts = defaultGeometries(marges, labels.length);
+  // the default stack needs every REAL height (empty slots count 0)
+  const mesures = labels.map((etiquette) => etiquette
+    ? measureLabel(textRenderer, etiquette.texte, !!etiquette.fond)
+    : null);
+  const defauts = defaultGeometries(
+    marges, mesures.map((mesure) => mesure ? mesure.height : 0));
 
   labels.forEach((etiquette, rang) => {
     if (!etiquette) {
@@ -339,7 +378,7 @@ export function createLabelsForConnection(
       uaCouleur: etiquette.couleur,
       uaFond: etiquette.fond,
       uaDefaut: defauts[ rang ],
-      ...labelBounds(textRenderer, etiquette.texte, centre, !!etiquette.fond)
+      ...boundsAt(mesures[ rang ]!, centre)
     });
 
     canvas.addShape(label, parent);
