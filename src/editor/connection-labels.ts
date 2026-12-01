@@ -145,10 +145,11 @@ export function writeLabelGeometry(connection: any, label: any): void {
   const position = avant?.position ?? defaultGeometry(rang).position;
   const milieu = midpointAt(connection.waypoints, position);
 
+  // `|| 0` turns Math.round's -0 into 0, so saves compare equal
   const geometrie = {
     position,
-    dx: Math.round(label.x + label.width / 2 - milieu.x),
-    dy: Math.round(label.y + label.height / 2 - milieu.y)
+    dx: Math.round(label.x + label.width / 2 - milieu.x) || 0,
+    dy: Math.round(label.y + label.height / 2 - milieu.y) || 0
   };
 
   const defaut = defaultGeometry(rang);
