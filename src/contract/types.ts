@@ -134,6 +134,14 @@ export interface TypeLabel {
    * as 0.
    */
   marge_basse?: number;
+
+  /**
+   * Default width of the label in pixels (replaces the automatic
+   * 90 px wrap width). Clamped to 40..600; an unreadable value
+   * counts as absent. A width set with the mouse on one label wins
+   * over it.
+   */
+  largeur?: number;
 }
 
 // ---------------------------------------------------------------------------
@@ -322,6 +330,9 @@ export interface LabelGeometry {
   position?: number;
   dx?: number;
   dy?: number;
+
+  /** Width set with the mouse (pixels); absent: the default width. */
+  largeur?: number;
 }
 
 /** Geometry of a connection. */

@@ -22,11 +22,40 @@ import type {
 
 import { resolveRuleValue } from '../rules/paths.ts';
 
+/** Default place of a label (center offset from the midpoint). */
+export interface PositionDefaut {
+  position: number;
+  dx: number;
+  dy: number;
+}
+
 /** One resolved label, ready to draw. */
 export interface ResolvedLabel {
   texte: string;
   couleur?: string;
   fond?: string;
+  largeur?: number;
+}
+
+/** Automatic wrap width of a label without any width setting. */
+export const LARGEUR_DEFAUT = 90;
+
+/** Bounds of a configurable label width (pixels). */
+export const LARGEUR_MIN = 40;
+export const LARGEUR_MAX = 600;
+
+/**
+ * A usable label width: clamped into 40..600 without error; an
+ * unreadable value (not a number, ≤ 0) counts as absent.
+ */
+export function clampLargeur(valeur: unknown): number | undefined {
+  const nombre = Number(valeur);
+
+  if (!Number.isFinite(nombre) || nombre <= 0) {
+    return undefined;
+  }
+
+  return Math.min(Math.max(Math.round(nombre), LARGEUR_MIN), LARGEUR_MAX);
 }
 
 /**
@@ -63,7 +92,12 @@ export function resolveLabels(
         etiquette.fond.trim() ? etiquette.fond : undefined;
 
       return texte
-        ? { texte, couleur: etiquette.couleur, fond }
+        ? {
+          texte,
+          couleur: etiquette.couleur,
+          fond,
+          largeur: clampLargeur(etiquette.largeur)
+        }
         : null;
     });
   }
@@ -122,9 +156,9 @@ export const ECART_BASE = 3;
 export function defaultGeometries(
     marges: { haute: number, basse: number }[],
     hauteurs: number[]
-): Required<LabelGeometry>[] {
+): PositionDefaut[] {
 
-  const result: Required<LabelGeometry>[] = [];
+  const result: PositionDefaut[] = [];
 
   // distance already used below the line (down to the last edge)
   let dessous = ECART_BASE;
@@ -151,27 +185,47 @@ export function defaultGeometries(
   return result;
 }
 
-/** Measured size of a label's text (background inset included). */
+/**
+ * Measured size of a label's text (background inset included). With
+ * `largeur`, the text wraps at that width and the label IS that
+ * wide; without it, the label hugs the text wrapped at 90 px.
+ */
 export function measureLabel(
     textRenderer: any,
     texte: string,
-    avecFond = false
+    avecFond = false,
+    largeur?: number
 ): { width: number, height: number } {
 
-  let dimensions = { width: 90, height: 20 };
+  const insetX = avecFond ? RETRAIT_FOND.x * 2 : 0;
+  const insetY = avecFond ? RETRAIT_FOND.y * 2 : 0;
+
+  if (largeur !== undefined &&
+      textRenderer && textRenderer.getExternalLabelDimensionsAt) {
+    try {
+      const dimensions = textRenderer.getExternalLabelDimensionsAt(
+        Math.max(largeur - insetX, 10), texte);
+
+      return { width: largeur, height: dimensions.height + insetY };
+    } catch {
+      // fall back to the automatic measure below
+    }
+  }
+
+  let dimensions = { width: LARGEUR_DEFAUT, height: 20 };
 
   if (textRenderer && textRenderer.getExternalLabelBounds) {
     try {
       dimensions = textRenderer.getExternalLabelBounds(
-        { x: 0, y: 0, width: 90, height: 30 }, texte);
+        { x: 0, y: 0, width: LARGEUR_DEFAUT, height: 30 }, texte);
     } catch {
       // keep the fallback dimensions
     }
   }
 
   return {
-    width: Math.ceil(dimensions.width) + (avecFond ? RETRAIT_FOND.x * 2 : 0),
-    height: Math.ceil(dimensions.height) + (avecFond ? RETRAIT_FOND.y * 2 : 0)
+    width: Math.ceil(dimensions.width) + insetX,
+    height: Math.ceil(dimensions.height) + insetY
   };
 }
 
@@ -228,7 +282,7 @@ export function midpointAt(
 }
 
 /** Default offset of a label: above the line, then stacked below. */
-export function defaultGeometry(rang: number): Required<LabelGeometry> {
+export function defaultGeometry(rang: number): PositionDefaut {
   return { position: 0.5, dx: 0, dy: -10 + rang * 16 };
 }
 
@@ -246,7 +300,7 @@ export function labelCenter(
     waypoints: { x: number, y: number }[],
     geometrie: LabelGeometry | undefined,
     rang: number,
-    defaut?: Required<LabelGeometry>
+    defaut?: PositionDefaut
 ): { x: number, y: number } {
 
   const reference = defaut || defaultGeometry(rang);
@@ -275,7 +329,7 @@ export function writeLabelGeometry(connection: any, label: any): void {
 
   // the default place of this label, margins included (stamped on
   // the label at creation); without it, the margin-less default
-  const defaut: Required<LabelGeometry> =
+  const defaut: PositionDefaut =
     label.uaDefaut || defaultGeometry(rang);
 
   const avant = storedGeometry(viewConnection, rang);
@@ -283,27 +337,46 @@ export function writeLabelGeometry(connection: any, label: any): void {
   const milieu = midpointAt(connection.waypoints, position);
 
   // `|| 0` turns Math.round's -0 into 0, so saves compare equal
-  const geometrie = {
-    position,
-    dx: Math.round(label.x + label.width / 2 - milieu.x) || 0,
-    dy: Math.round(label.y + label.height / 2 - milieu.y) || 0
-  };
+  const dx = Math.round(label.x + label.width / 2 - milieu.x) || 0;
+  const dy = Math.round(label.y + label.height / 2 - milieu.y) || 0;
+
+  // the label center and width round to the pixel: within one pixel
+  // of the default counts as never changed
+  const positionAuDefaut = position === defaut.position &&
+    Math.abs(dx - defaut.dx) <= 1 &&
+    Math.abs(dy - defaut.dy) <= 1;
+
+  const largeur = Math.round(label.width);
+  const largeurAuDefaut = label.uaLargeurDefaut === undefined ||
+    Math.abs(largeur - label.uaLargeurDefaut) <= 1;
+
   const uaLabels = viewConnection.uaLabels || (viewConnection.uaLabels = {});
 
-  // the label center rounds to the pixel: within one pixel of its
-  // default place counts as never moved
-  if (geometrie.position === defaut.position &&
-      Math.abs(geometrie.dx - defaut.dx) <= 1 &&
-      Math.abs(geometrie.dy - defaut.dy) <= 1) {
-    // back at its default place: store nothing again
+  if (positionAuDefaut && largeurAuDefaut) {
+    // back at its default place and width: store nothing again
     delete uaLabels[ String(rang) ];
 
     if (!Object.keys(uaLabels).length) {
       delete viewConnection.uaLabels;
     }
-  } else {
-    uaLabels[ String(rang) ] = geometrie;
+
+    return;
   }
+
+  // only the parts that left their default are stored
+  const geometrie: LabelGeometry = {};
+
+  if (!positionAuDefaut) {
+    geometrie.position = position;
+    geometrie.dx = dx;
+    geometrie.dy = dy;
+  }
+
+  if (!largeurAuDefaut) {
+    geometrie.largeur = largeur;
+  }
+
+  uaLabels[ String(rang) ] = geometrie;
 }
 
 /**
@@ -345,9 +418,16 @@ export function createLabelsForConnection(
     ? (canvas.findRoot(connection) || connection.parent)
     : connection.parent;
 
+  // the width set with the mouse (stored) wins over the type's;
   // the default stack needs every REAL height (empty slots count 0)
-  const mesures = labels.map((etiquette) => etiquette
-    ? measureLabel(textRenderer, etiquette.texte, !!etiquette.fond)
+  const largeurs = labels.map((etiquette, rang) => etiquette
+    ? clampLargeur(
+      storedGeometry(connection.businessObject, rang)?.largeur) ??
+      etiquette.largeur
+    : undefined);
+  const mesures = labels.map((etiquette, rang) => etiquette
+    ? measureLabel(
+      textRenderer, etiquette.texte, !!etiquette.fond, largeurs[ rang ])
     : null);
   const defauts = defaultGeometries(
     marges, mesures.map((mesure) => mesure ? mesure.height : 0));
@@ -378,9 +458,33 @@ export function createLabelsForConnection(
       uaCouleur: etiquette.couleur,
       uaFond: etiquette.fond,
       uaDefaut: defauts[ rang ],
+      uaLargeurDefaut: labelLargeurDefaut(
+        textRenderer, etiquette, mesures[ rang ]!, largeurs[ rang ]),
       ...boundsAt(mesures[ rang ]!, centre)
     });
 
     canvas.addShape(label, parent);
   });
+}
+
+/**
+ * The width a label returns to: the type's `largeur`, or the
+ * automatic width (the text wrapped at 90 px). `mesure` was taken
+ * at `largeurEffective` (stored width first): when no width setting
+ * applied, it already is the automatic measure.
+ */
+export function labelLargeurDefaut(
+    textRenderer: any,
+    etiquette: ResolvedLabel,
+    mesure: { width: number, height: number },
+    largeurEffective: number | undefined
+): number {
+
+  if (etiquette.largeur !== undefined) {
+    return etiquette.largeur;
+  }
+
+  return largeurEffective === undefined
+    ? mesure.width
+    : measureLabel(textRenderer, etiquette.texte, !!etiquette.fond).width;
 }

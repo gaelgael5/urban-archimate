@@ -13,9 +13,11 @@ import ImportCropModule from './import-crop-module.ts';
 import { makeResizablePanel } from './resize.ts';
 
 import {
+  clampLargeur,
   createLabelsForConnection,
   defaultGeometries,
   labelCenter,
+  labelLargeurDefaut,
   labelMarges,
   measureLabel,
   resolveLabels,
@@ -795,9 +797,16 @@ export class UrbanArchimateEditor {
     const registry = this._viewer.get('elementRegistry');
     const textRenderer = this._viewer.get('textRenderer', false);
 
+    // the width set with the mouse (stored) wins over the type's;
     // the default stack needs every REAL height (empty slots count 0)
-    const mesures = labels.map((etiquette) => etiquette
-      ? measureLabel(textRenderer, etiquette.texte, !!etiquette.fond)
+    const largeurs = labels.map((etiquette, rang) => etiquette
+      ? clampLargeur(
+        storedGeometry(connection.businessObject, rang)?.largeur) ??
+        etiquette.largeur
+      : undefined);
+    const mesures = labels.map((etiquette, rang) => etiquette
+      ? measureLabel(
+        textRenderer, etiquette.texte, !!etiquette.fond, largeurs[ rang ])
       : null);
     const defauts = defaultGeometries(
       marges, mesures.map((mesure) => mesure ? mesure.height : 0));
@@ -828,6 +837,8 @@ export class UrbanArchimateEditor {
         uaCouleur: etiquette.couleur,
         uaFond: etiquette.fond,
         uaDefaut: defauts[ rang ],
+        uaLargeurDefaut: labelLargeurDefaut(
+          textRenderer, etiquette, mesure, largeurs[ rang ]),
         width: mesure.width,
         height: mesure.height
       });
