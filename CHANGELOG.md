@@ -3,6 +3,19 @@
 Versionnage sémantique. Le paquet est publié sur PyPI
 (`pip install urban-archimate==x.y.z`) à chaque étiquette `vx.y.z`.
 
+## 0.2.1 — 1er décembre 2026
+
+- **Étiquettes sur les relations** : une connexion dont la relation a
+  un nom l'affiche au milieu de la ligne. Le schéma d'un type de
+  relation peut porter `x-etiquettes` : une liste d'étiquettes
+  (valeur = chemin dans l'objet ou littéral, couleur CSS facultative)
+  qui remplace l'étiquette par défaut. Les étiquettes se déplacent à
+  la souris, suivent la ligne, s'enregistrent dans le graphique
+  (`libelle`, `libelles`) — rien n'est écrit tant qu'elles ne sont
+  pas déplacées —, se recalculent par `updateObject` et s'affichent
+  en lecture seule. Le site de démonstration configure l'accès
+  (nom + sorte d'accès en couleur).
+
 ## 0.2.0 — 30 novembre 2026
 
 Le contrat s'enrichit, sans rupture : un hôte écrit pour la 0.1.x

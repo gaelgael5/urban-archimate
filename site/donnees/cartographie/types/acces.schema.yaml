@@ -1,2 +1,6 @@
 title: Accès
 x-archimate: Access
+x-etiquettes:
+  - valeur: $.nom
+  - valeur: $.proprietes.acces
+    couleur: '#b3540f'

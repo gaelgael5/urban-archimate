@@ -12,6 +12,15 @@ import EditingModule from './editing-module.ts';
 import ImportCropModule from './import-crop-module.ts';
 import { makeResizablePanel } from './resize.ts';
 
+import {
+  createLabelsForConnection,
+  labelBounds,
+  labelCenter,
+  resolveLabels,
+  storedGeometry,
+  type ResolvedLabel
+} from './connection-labels.ts';
+
 import type {
   CartographyObject,
   Delegates,
@@ -352,6 +361,13 @@ export class UrbanArchimateEditor {
 
     const eventBus = this._viewer.get('eventBus');
 
+    // each view import starts from a cleared canvas: the connection
+    // labels (default name, or the x-etiquettes of the type) are
+    // created right after, in edit and read-only modes alike
+    eventBus.on('import.render.complete', () => {
+      this._createConnectionLabels();
+    });
+
     // one selected element, as the selection event reports it
     const selectionEntryOf = (selected: any) => {
       const businessObject = selected.businessObject || {};
@@ -448,6 +464,10 @@ export class UrbanArchimateEditor {
     this._snapshot = snapshotOf(model);
     this._currentVue = (model.vues && model.vues[ 0 ]) || null;
     this._newRelationships = [];
+
+    // the initial import fired import.render.complete before the
+    // model above was in place: create the labels now (idempotent)
+    this._createConnectionLabels();
 
     this._updateViewTabs();
     await this._refreshToolbox();
@@ -712,6 +732,94 @@ export class UrbanArchimateEditor {
     await this._refreshToolbox();
   }
 
+  /**
+   * The labels of one connection: the `x-etiquettes` of its relation
+   * type schema, or the relation name alone.
+   */
+  private _labelsForConnection(connection: any): (ResolvedLabel | null)[] {
+    const businessObject = connection.businessObject || {};
+    const cle = businessObject.hostKey;
+
+    const objet = cle && this._hydrated
+      ? ((this._hydrated.documents || [])
+        .find((doc) => doc.data && doc.data.cle === cle)?.data ||
+        this._newRelationships.find((relation) => relation.cle === cle))
+      : undefined;
+
+    const schema = objet && this._hydrated
+      ? schemasOf(this._hydrated).get(objet.type)
+      : undefined;
+
+    return resolveLabels(
+      objet, schema, businessObject.relationshipRef?.name);
+  }
+
+  /**
+   * Creates the labels of a connection just placed in edit mode,
+   * through the command stack so undo and redo carry them along.
+   */
+  private _addLabelsTo(connection: any): void {
+    if (!connection) {
+      return;
+    }
+
+    const labels = this._labelsForConnection(connection);
+    const modeling = this._viewer.get('modeling', false);
+
+    if (!modeling) {
+      createLabelsForConnection(this._viewer, connection, labels);
+      return;
+    }
+
+    const registry = this._viewer.get('elementRegistry');
+    const textRenderer = this._viewer.get('textRenderer', false);
+
+    labels.forEach((etiquette, rang) => {
+      if (!etiquette) {
+        return;
+      }
+
+      const id = `${ connection.id }_label_${ rang }`;
+
+      if (registry.get(id)) {
+        return;
+      }
+
+      const centre = labelCenter(
+        connection.waypoints,
+        storedGeometry(connection.businessObject, rang),
+        rang);
+      const bounds = labelBounds(textRenderer, etiquette.texte, centre);
+
+      modeling.createLabel(connection, centre, {
+        id,
+        businessObject: connection.businessObject,
+        name: etiquette.texte,
+        uaRang: rang,
+        uaCouleur: etiquette.couleur,
+        width: bounds.width,
+        height: bounds.height
+      });
+    });
+  }
+
+  /** Creates the labels of every connection of the mounted view. */
+  private _createConnectionLabels(): void {
+    if (!this._hydrated) {
+      return;
+    }
+
+    const registry = this._viewer.get('elementRegistry');
+
+    for (const element of registry.getAll()) {
+      if (element.waypoints && element.businessObject &&
+          element.businessObject.hostConnexionId) {
+        createLabelsForConnection(
+          this._viewer, element, this._labelsForConnection(element));
+      }
+    }
+  }
+
   /** Shows the selected object, read-only, in the property grid. */
   private _showSelectionInGrid(cle: string | undefined): void {
     if (!this._grid) {
@@ -894,12 +1002,12 @@ export class UrbanArchimateEditor {
             documents.push(ref as { chemin: string, data: CartographyObject });
           }
 
-          placeExistingRelation(context, objet);
+          this._addLabelsTo(placeExistingRelation(context, objet));
         } else {
           // new relation, not written by the host yet: it comes out
           // in nouvellesRelations at save time
-          placeExistingRelation(context, objet);
           this._newRelationships.push(objet);
+          this._addLabelsTo(placeExistingRelation(context, objet));
         }
       }
 
@@ -968,6 +1076,7 @@ export class UrbanArchimateEditor {
     Object.assign(relationship, attributes);
 
     this._newRelationships.push(objet);
+    this._addLabelsTo(connection);
   }
 
   /** The floating zoom controls at the bottom right of the drawing. */
@@ -1090,7 +1199,7 @@ export class UrbanArchimateEditor {
           }
 
           absorbDropResult(this._hydrated, result);
-          placeExistingRelation(context, objet);
+          this._addLabelsTo(placeExistingRelation(context, objet));
         } else {
           absorbDropResult(this._hydrated, result);
           placeElement(context, objet, position);
@@ -1219,12 +1328,22 @@ export class UrbanArchimateEditor {
         businessObject.relationshipRef === concept;
     };
 
+    const etiquettes = isRelationship
+      ? resolveLabels(objet, schemas.get(objet.type), traduit.name)
+      : null;
+
     for (const element of registry.getAll()) {
       if (!placesConcept(element)) {
         continue;
       }
 
-      element.name = traduit.name;
+      if (element.labelTarget && element.uaRang !== undefined) {
+        // a configured connection label: its own value, recomputed
+        const etiquette = etiquettes && etiquettes[ element.uaRang ];
+        element.name = etiquette ? etiquette.texte : '';
+      } else {
+        element.name = traduit.name;
+      }
 
       const gfx = registry.getGraphics(element);
 
