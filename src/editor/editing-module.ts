@@ -15,6 +15,9 @@ import inherits from 'inherits-browser';
 
 import ContextPadModule from 'diagram-js/lib/features/context-pad/index.js';
 import RuleProvider from 'diagram-js/lib/features/rules/RuleProvider.js';
+import CommandInterceptor from 'diagram-js/lib/command/CommandInterceptor.js';
+
+import { midpointAt, writeLabelGeometry } from './connection-labels.ts';
 
 /** Set by the editor facade: receives (sourceShape, targetShape). */
 export interface ConnectRequestHandler {
@@ -161,10 +164,70 @@ UaReconnectRule.prototype.init = function(this: any) {
 
 UaReconnectRule.$inject = [ 'eventBus' ];
 
+/**
+ * Keeps the stored geometry of connection labels (uaLabels on the
+ * moddle view connection) in step with the drawing:
+ *
+ * - moving a label writes its {position, dx, dy} relative to the
+ *   line (back to nothing when it sits at its default place);
+ * - re-routing a line, or moving one of its ends, carries the labels
+ *   of rank >= 1 along (the engine's own LabelBehavior already moves
+ *   the first label).
+ */
+function UaLabelGeometryBehavior(this: any, eventBus: any, modeling: any) {
+  (CommandInterceptor as any).call(this, eventBus);
+
+  const syncMovedLabel = (event: any) => {
+    const shape = event.context.shape;
+
+    if (shape && shape.labelTarget && shape.uaRang !== undefined) {
+      writeLabelGeometry(shape.labelTarget, shape);
+    }
+  };
+
+  this.executed([ 'shape.move' ], syncMovedLabel);
+  this.reverted([ 'shape.move' ], syncMovedLabel);
+
+  this.postExecuted(
+    [ 'connection.layout', 'connection.updateWaypoints' ],
+    (event: any) => {
+      const context = event.context;
+      const connection = context.connection;
+      const oldWaypoints = context.oldWaypoints;
+      const newWaypoints = context.newWaypoints || connection.waypoints;
+
+      if (!connection || !oldWaypoints || !newWaypoints) {
+        return;
+      }
+
+      const avant = midpointAt(oldWaypoints);
+      const apres = midpointAt(newWaypoints);
+      const delta = { x: apres.x - avant.x, y: apres.y - avant.y };
+
+      if (!delta.x && !delta.y) {
+        return;
+      }
+
+      for (const label of connection.labels || []) {
+        if (label.uaRang !== undefined && label.uaRang > 0 && label.parent) {
+          modeling.moveShape(label, delta);
+        }
+      }
+    });
+}
+
+inherits(UaLabelGeometryBehavior, CommandInterceptor as any);
+
+UaLabelGeometryBehavior.$inject = [ 'eventBus', 'modeling' ];
+
 export default {
   __depends__: [ ContextPadModule ],
-  __init__: [ 'uaContextPadProvider', 'uaConnectBehavior', 'uaReconnectRule' ],
+  __init__: [
+    'uaContextPadProvider', 'uaConnectBehavior', 'uaReconnectRule',
+    'uaLabelGeometryBehavior'
+  ],
   uaContextPadProvider: [ 'type', UaContextPadProvider ],
   uaConnectBehavior: [ 'type', UaConnectBehavior ],
-  uaReconnectRule: [ 'type', UaReconnectRule ]
+  uaReconnectRule: [ 'type', UaReconnectRule ],
+  uaLabelGeometryBehavior: [ 'type', UaLabelGeometryBehavior ]
 };

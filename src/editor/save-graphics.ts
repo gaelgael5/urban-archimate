@@ -2,6 +2,7 @@
 import type {
   ConnectionGeometry,
   GraphicsFile,
+  LabelGeometry,
   NodeGeometry,
   ViewGraphics
 } from '../contract/types.ts';
@@ -107,8 +108,26 @@ export function saveGraphics(
         geometry.points = intermediate;
       }
 
-      if (inputGeometry.libelle) {
+      // label positions live on the moddle connection (uaLabels, by
+      // rank, maintained by the editor); a label never moved and
+      // never positioned stores nothing
+      const uaLabels = connection.uaLabels || {};
+      const libelles: Record<string, LabelGeometry> = {};
+
+      for (const [ rang, position ] of Object.entries(uaLabels)) {
+        if (rang === '0') {
+          geometry.libelle = { ...(position as LabelGeometry) };
+        } else {
+          libelles[ rang ] = { ...(position as LabelGeometry) };
+        }
+      }
+
+      if (!geometry.libelle && inputGeometry.libelle) {
         geometry.libelle = { ...inputGeometry.libelle };
+      }
+
+      if (Object.keys(libelles).length) {
+        geometry.libelles = libelles;
       }
 
       connexions[ connection.hostConnexionId ] = geometry;

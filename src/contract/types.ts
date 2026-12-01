@@ -89,7 +89,27 @@ export interface TypeSchema {
   /** Required property names. */
   required?: string[];
 
+  /**
+   * Labels drawn on the connections of this relation type, replacing
+   * the default label (the relation name). An entry whose resolved
+   * value is empty is not drawn.
+   */
+  'x-etiquettes'?: TypeLabel[];
+
   [key: string]: unknown;
+}
+
+/** One configured label of a relation type (`x-etiquettes`). */
+export interface TypeLabel {
+
+  /** Path into the object (`$.nom`, `$.proprietes.acces`) or a literal. */
+  valeur: string;
+
+  /**
+   * CSS color of the text (host data: `#0b6e6a`, `teal`,
+   * `var(--ua-accent)`); default: the notation text color.
+   */
+  couleur?: string;
 }
 
 // ---------------------------------------------------------------------------
@@ -270,6 +290,16 @@ export interface NodeGeometry {
 /** Anchor side of a connection end. */
 export type Anchor = 'gauche' | 'droite' | 'haut' | 'bas';
 
+/**
+ * Position of one connection label: a point along the line
+ * (`position`, 0..1, default 0.5) plus an offset from it.
+ */
+export interface LabelGeometry {
+  position?: number;
+  dx?: number;
+  dy?: number;
+}
+
 /** Geometry of a connection. */
 export interface ConnectionGeometry {
   ancre_source?: Anchor;
@@ -278,8 +308,11 @@ export interface ConnectionGeometry {
   /** Intermediate waypoints. */
   points?: { x: number, y: number }[];
 
-  /** Position of the connection label. */
-  libelle?: { position?: number, dx?: number, dy?: number };
+  /** Position of the first connection label. */
+  libelle?: LabelGeometry;
+
+  /** Positions of the other labels, by label rank ("1", "2", ...). */
+  libelles?: Record<string, LabelGeometry>;
 }
 
 /** Graphics of one view. */

@@ -146,6 +146,24 @@ attributs de base. Une valeur facultative vide n'est pas envoyée.
   chacune avec `cle` — absente pour une note ou un cadre —,
   `viewElementId` et `kind`), et `nombre`, le nombre d'éléments
   sélectionnés (`elements.length`).
+- **Étiquettes des relations** : une connexion dont la relation a un
+  nom l'affiche au milieu de la ligne ; pas de nom, pas d'étiquette.
+  Le schéma d'un type de relation peut porter **`x-etiquettes`**, une
+  liste ordonnée qui remplace cette étiquette par défaut : chaque
+  entrée a une `valeur` (chemin dans l'objet comme `$.nom` ou
+  `$.proprietes.acces`, ou littéral — une valeur résolue vide ne
+  s'affiche pas) et une `couleur` facultative (couleur CSS du texte ;
+  absente, la couleur de texte de la notation). Les étiquettes
+  s'empilent au milieu de la ligne, se déplacent à la souris, suivent
+  la ligne, et leurs positions s'enregistrent dans le fichier
+  graphique : `connexions.<id>.libelle` (`{ position, dx, dy }` —
+  `position` entre 0 et 1 le long de la ligne) pour la première,
+  `connexions.<id>.libelles` (mêmes formes, par rang `"1"`, `"2"`, …)
+  pour les suivantes ; une étiquette jamais déplacée n'enregistre
+  rien. `updateObject` recalcule les textes ; une étiquette dont la
+  valeur était vide au montage de la vue apparaît à la prochaine
+  ouverture de la vue. En lecture seule, les étiquettes s'affichent
+  aux positions enregistrées.
 - **Création de relation déléguée à l'hôte** : avec le délégué
   optionnel `connect(cleSource, cleCible)`, le geste de liaison part
   entièrement chez l'hôte — le composant n'ouvre plus aucun panneau

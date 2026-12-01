@@ -261,8 +261,22 @@ function buildView(
     connection.hostKey = connexion.relationship;
     connection.$parent = view;
 
-    const points = (connectionGeometries[ connexion.id ] &&
-      connectionGeometries[ connexion.id ].points) || [];
+    const geometrie = connectionGeometries[ connexion.id ] || {};
+
+    // stored label positions, by rank: `libelle` is rank 0
+    const uaLabels: Record<string, unknown> = {};
+
+    if (geometrie.libelle) {
+      uaLabels[ '0' ] = { ...geometrie.libelle };
+    }
+    for (const [ rang, position ] of Object.entries(geometrie.libelles || {})) {
+      uaLabels[ rang ] = { ...position };
+    }
+    if (Object.keys(uaLabels).length) {
+      connection.uaLabels = uaLabels;
+    }
+
+    const points = geometrie.points || [];
 
     const waypoints = [
       centerOf(sourceNode),
