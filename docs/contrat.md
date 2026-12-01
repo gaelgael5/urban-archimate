@@ -165,27 +165,43 @@ attributs de base. Une valeur facultative vide n'est pas envoyée.
   ouverture de la vue. En lecture seule, les étiquettes s'affichent
   aux positions enregistrées.
 
-  Chaque entrée de `x-etiquettes` accepte trois clés facultatives de
-  plus : **`fond`** (couleur CSS du fond, même convention que
+  Chaque entrée de `x-etiquettes` accepte quatre clés facultatives
+  de plus. **`fond`** (couleur CSS du fond, même convention que
   `couleur`) dessine un rectangle derrière le texte, ajusté au texte
   avec un petit retrait fixe choisi par le composant — le rectangle
   fait partie de l'étiquette : cliquer ou glisser dessus revient à
-  cliquer ou glisser l'étiquette ; **`marge_haute`** et
-  **`marge_basse`** (pixels, entiers ≥ 0) ajoutent de l'espace
-  au-dessus et au-dessous de l'étiquette dans l'empilement par
-  défaut : la première étiquette est au-dessus du trait, sa
-  `marge_basse` l'éloigne du trait vers le haut et sa `marge_haute`
-  est sans effet ; les suivantes sont sous le trait, et l'écart entre
-  deux voisines est la `marge_basse` de celle du dessus plus la
-  `marge_haute` de celle du dessous, en plus du pas de base. La place
-  par défaut d'une étiquette compte les marges de toutes celles qui
-  la précèdent dans la liste, dessinées ou non. Les marges ne
-  changent que la place par défaut : une étiquette déplacée à la
-  souris garde sa position enregistrée. Sans ces clés, les positions
-  sont exactement celles des versions précédentes. Une valeur
-  illisible (marge négative ou non numérique, `fond` vide) compte
-  comme absente, sans refuser le modèle : le contrôle des valeurs est
-  à la charge de l'hôte.
+  cliquer ou glisser l'étiquette. **`marge_haute`** et
+  **`marge_basse`** (pixels, entiers ≥ 0) sont des écarts **entre
+  bords** dans l'empilement par défaut. Les étiquettes s'empilent
+  par leur hauteur réelle (lignes et fond compris) : la première est
+  posée par son bord bas au-dessus du trait, les suivantes bord à
+  bord dessous. Un petit écart de base (3 px) sépare le trait de la
+  première étiquette de chaque côté ; `marge_basse` de la première
+  l'éloigne du trait vers le haut (sa `marge_haute` est sans effet) ;
+  sous le trait, l'écart entre deux voisines est la `marge_basse` de
+  celle du dessus plus la `marge_haute` de celle du dessous. La
+  place par défaut d'une étiquette compte les hauteurs et les marges
+  de toutes celles qui la précèdent dans la liste — une étiquette
+  non dessinée (valeur vide) ne compte que ses marges.
+  **`largeur`** (pixels, 40 à 600) remplace la largeur d'habillage
+  automatique (90 px) pour toutes les étiquettes de ce rang : le
+  texte se recoupe à cette largeur et l'étiquette fait cette largeur.
+  Une étiquette peut aussi être élargie ou rétrécie **à la souris**
+  (poignées de la sélection) : cette largeur-là l'emporte sur celle
+  du type, s'enregistre avec la position
+  (`connexions.<id>.libelle.largeur` ou `libelles.<rang>.largeur`)
+  et disparaît au retour à la largeur par défaut. Les marges et la
+  largeur ne changent que la place et la forme par défaut : une
+  étiquette déplacée à la souris garde sa position enregistrée. Une
+  valeur illisible (marge négative ou non numérique, `fond` vide,
+  `largeur` non numérique) compte comme absente, et une `largeur`
+  hors bornes est ramenée dans les bornes, sans refuser le modèle :
+  le contrôle des valeurs est à la charge de l'hôte.
+
+- **Sélection multiple** : Maj + clic ou Ctrl + clic (Cmd + clic sur
+  macOS) ajoute un élément à la sélection ou l'en retire ; Maj +
+  glisser sur le fond dessine un lasso. Les gestes qui suivent
+  (déplacer, retirer de la vue) s'appliquent à toute la sélection.
 - **Création de relation déléguée à l'hôte** : avec le délégué
   optionnel `connect(cleSource, cleCible)`, le geste de liaison part
   entièrement chez l'hôte — le composant n'ouvre plus aucun panneau

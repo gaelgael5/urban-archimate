@@ -1,6 +1,7 @@
 import { describe, it, expect, afterEach } from 'vitest';
 
 import { UrbanArchimateEditor } from '../../src/editor/UrbanArchimateEditor.ts';
+import { midpointAt } from '../../src/editor/connection-labels.ts';
 
 function createContainer() {
   const container = document.createElement('div');
@@ -150,6 +151,13 @@ describe('étiquettes des relations', () => {
       .toBeUndefined();
 
     const etiquette = registry.get('c-VUE-1-C1_label_0');
+    const connexion = registry.get('c-VUE-1-C1');
+    const milieu = midpointAt(connexion.waypoints);
+    const centreAvant = {
+      x: etiquette.x + etiquette.width / 2,
+      y: etiquette.y + etiquette.height / 2
+    };
+
     modeling.moveShape(etiquette, { x: 30, y: 20 });
 
     const apres = editor.save();
@@ -158,8 +166,10 @@ describe('étiquettes des relations', () => {
     const libelle = apres.graphique.vues[ 'VUE-1' ].connexions.C1.libelle;
     expect(libelle.position).toBe(0.5);
     // le texte se mesure à la police près : le centre s'arrondit au pixel
-    expect(Math.abs(libelle.dx - 30)).toBeLessThanOrEqual(1);
-    expect(Math.abs(libelle.dy - 10)).toBeLessThanOrEqual(1);
+    expect(Math.abs(libelle.dx - (centreAvant.x + 30 - milieu.x)))
+      .toBeLessThanOrEqual(1);
+    expect(Math.abs(libelle.dy - (centreAvant.y + 20 - milieu.y)))
+      .toBeLessThanOrEqual(1);
 
     // annuler puis refaire redonne exactement le même graphique
     commandStack.undo();

@@ -104,7 +104,8 @@
               "couleur": { "type": "string" },
               "fond": { "type": "string" },
               "marge_haute": { "type": [ "number", "string" ] },
-              "marge_basse": { "type": [ "number", "string" ] }
+              "marge_basse": { "type": [ "number", "string" ] },
+              "largeur": { "type": [ "number", "string" ] }
             },
             "required": [ "valeur" ],
             "additionalProperties": false
@@ -264,7 +265,8 @@
       "properties": {
         "position": { "type": "number", "minimum": 0, "maximum": 1 },
         "dx": { "type": "number" },
-        "dy": { "type": "number" }
+        "dy": { "type": "number" },
+        "largeur": { "type": "number" }
       },
       "additionalProperties": false
     }

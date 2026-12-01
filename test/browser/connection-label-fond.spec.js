@@ -2,6 +2,7 @@ import { describe, it, expect, afterEach } from 'vitest';
 
 import { UrbanArchimateEditor } from '../../src/editor/UrbanArchimateEditor.ts';
 import {
+  ECART_BASE,
   defaultGeometries,
   labelMarges,
   midpointAt
@@ -93,22 +94,22 @@ describe('étiquettes : fond et marges (ticket b6df6e66)', () => {
     return editor.getDiagram().get('elementRegistry');
   }
 
-  /** Décalage du centre d'une étiquette au milieu de sa ligne. */
-  function dyOf(registry, labelId) {
+  /** Bords haut et bas d'une étiquette, relatifs au milieu du trait. */
+  function bordsOf(registry, labelId) {
     const label = registry.get(labelId);
     const milieu = midpointAt(registry.get('c-VUE-1-C1').waypoints);
-    return label.y + label.height / 2 - milieu.y;
+    return { haut: label.y - milieu.y, bas: label.y + label.height - milieu.y };
   }
 
-  it('sans fond ni marges : positions de la 0.2.1, aucun rectangle (critère 1)', async () => {
+  it('sans fond ni marges : première au-dessus du trait, seconde dessous, aucun rectangle (critère 1 du ticket marges)', async () => {
     const registry = await build({
       etiquettes: [ { valeur: '$.nom' }, { valeur: '$.proprietes.acces' } ]
     });
 
-    // l'empilement historique : -10 au-dessus du trait, +6 dessous
-    expect(Math.abs(dyOf(registry, 'c-VUE-1-C1_label_0') - (-10)))
+    // posées par leurs bords : écart de base de part et d'autre du trait
+    expect(Math.abs(bordsOf(registry, 'c-VUE-1-C1_label_0').bas - (-ECART_BASE)))
       .toBeLessThanOrEqual(1);
-    expect(Math.abs(dyOf(registry, 'c-VUE-1-C1_label_1') - 6))
+    expect(Math.abs(bordsOf(registry, 'c-VUE-1-C1_label_1').haut - ECART_BASE))
       .toBeLessThanOrEqual(1);
 
     for (const rang of [ 0, 1 ]) {
@@ -116,6 +117,31 @@ describe('étiquettes : fond et marges (ticket b6df6e66)', () => {
         registry.get(`c-VUE-1-C1_label_${ rang }`));
       expect(gfx.querySelector('.djs-visual rect')).toBeFalsy();
     }
+  });
+
+  it('une étiquette sur plusieurs lignes ne chevauche ni le trait ni ses voisines (ticket 115a0d1c, critère 1)', async () => {
+    const registry = await build({
+      etiquettes: [
+        { valeur: '$.nom' },
+        { valeur: 'Récupération des horaires et des indisponibilités du conseiller' },
+        { valeur: 'fixe' }
+      ]
+    });
+
+    const premiere = bordsOf(registry, 'c-VUE-1-C1_label_0');
+    const longue = bordsOf(registry, 'c-VUE-1-C1_label_1');
+    const troisieme = bordsOf(registry, 'c-VUE-1-C1_label_2');
+
+    // la longue tient sur plusieurs lignes
+    const label1 = registry.get('c-VUE-1-C1_label_1');
+    expect(label1.height).toBeGreaterThan(30);
+
+    // au-dessus : bord bas avant le trait ; dessous : bord haut après
+    expect(premiere.bas).toBeLessThanOrEqual(-2);
+    expect(longue.haut).toBeGreaterThanOrEqual(2);
+
+    // la troisième commence sous le bord bas RÉEL de la longue
+    expect(troisieme.haut).toBeGreaterThanOrEqual(longue.bas - 1);
   });
 
   it('fond : un rectangle derrière le texte, ajusté avec un petit retrait (critère 2)', async () => {
@@ -186,13 +212,18 @@ describe('étiquettes : fond et marges (ticket b6df6e66)', () => {
       ]
     });
 
-    // 0.2.1 : -10 / +6 / +22 ; avec les marges : -18 / +12 / +28
-    expect(Math.abs(dyOf(registry, 'c-VUE-1-C1_label_0') - (-18)))
+    // les marges sont des écarts entre bords : la première a son bord
+    // bas à base+8 du trait, la deuxième son bord haut à base+6, la
+    // troisième colle au bord bas de la deuxième
+    const premiere = bordsOf(registry, 'c-VUE-1-C1_label_0');
+    const deuxieme = bordsOf(registry, 'c-VUE-1-C1_label_1');
+    const troisieme = bordsOf(registry, 'c-VUE-1-C1_label_2');
+
+    expect(Math.abs(premiere.bas - (-(ECART_BASE + 8))))
       .toBeLessThanOrEqual(1);
-    expect(Math.abs(dyOf(registry, 'c-VUE-1-C1_label_1') - 12))
+    expect(Math.abs(deuxieme.haut - (ECART_BASE + 6)))
       .toBeLessThanOrEqual(1);
-    expect(Math.abs(dyOf(registry, 'c-VUE-1-C1_label_2') - 28))
-      .toBeLessThanOrEqual(1);
+    expect(Math.abs(troisieme.haut - deuxieme.bas)).toBeLessThanOrEqual(1);
   });
 
   it('une étiquette déplacée garde sa place quand les marges changent ; les autres suivent (critère 5)', async () => {
@@ -227,8 +258,10 @@ describe('étiquettes : fond et marges (ticket b6df6e66)', () => {
       expect(Math.abs(rechargee.x - position.x)).toBeLessThanOrEqual(1);
       expect(Math.abs(rechargee.y - position.y)).toBeLessThanOrEqual(1);
 
-      // la jamais-déplacée prend sa nouvelle place par défaut (-18)
-      expect(Math.abs(dyOf(registry2, 'c-VUE-1-C1_label_0') - (-18)))
+      // la jamais-déplacée prend sa nouvelle place par défaut :
+      // bord bas à base+8 du trait
+      expect(Math.abs(
+        bordsOf(registry2, 'c-VUE-1-C1_label_0').bas - (-(ECART_BASE + 8))))
         .toBeLessThanOrEqual(1);
     } finally {
       editor2.destroy();
@@ -248,9 +281,10 @@ describe('étiquettes : fond et marges (ticket b6df6e66)', () => {
     // la vide (rang 1) n'est pas dessinée…
     expect(registry.get('c-VUE-1-C1_label_1')).toBeFalsy();
 
-    // …mais la suivante descend comme si elle y était :
-    // dy(1) = 6 + 5 = 11, dy(2) = 11 + 16 + 7 + 6 = 40
-    expect(Math.abs(dyOf(registry, 'c-VUE-1-C1_label_2') - 40))
+    // …mais ses marges comptent : bord haut de la suivante à
+    // base + (5 + 7 de la vide) + 6
+    expect(Math.abs(
+      bordsOf(registry, 'c-VUE-1-C1_label_2').haut - (ECART_BASE + 5 + 7 + 6)))
       .toBeLessThanOrEqual(1);
   });
 
@@ -266,10 +300,10 @@ describe('étiquettes : fond et marges (ticket b6df6e66)', () => {
     expect(label).toBeTruthy();
     expect(registry.getGraphics(label).querySelector('.djs-visual rect')).toBeFalsy();
 
-    // marges illisibles = 0 : positions de la 0.2.1 ; 2.9 → 2
-    expect(Math.abs(dyOf(registry, 'c-VUE-1-C1_label_0') - (-10)))
+    // marges illisibles = 0 : bords à l'écart de base ; 2.9 → 2
+    expect(Math.abs(bordsOf(registry, 'c-VUE-1-C1_label_0').bas - (-ECART_BASE)))
       .toBeLessThanOrEqual(1);
-    expect(Math.abs(dyOf(registry, 'c-VUE-1-C1_label_1') - 8))
+    expect(Math.abs(bordsOf(registry, 'c-VUE-1-C1_label_1').haut - (ECART_BASE + 2)))
       .toBeLessThanOrEqual(1);
   });
 
@@ -283,7 +317,8 @@ describe('étiquettes : fond et marges (ticket b6df6e66)', () => {
     const label = registry.get('c-VUE-1-C1_label_0');
     expect(label).toBeTruthy();
     expect(registry.getGraphics(label).querySelector('.djs-visual rect')).toBeTruthy();
-    expect(Math.abs(dyOf(registry, 'c-VUE-1-C1_label_0') - (-18)))
+    expect(Math.abs(
+      bordsOf(registry, 'c-VUE-1-C1_label_0').bas - (-(ECART_BASE + 8))))
       .toBeLessThanOrEqual(1);
   });
 
@@ -309,7 +344,7 @@ describe('étiquettes : fond et marges (ticket b6df6e66)', () => {
 
 describe('labelMarges et defaultGeometries (unitaire)', () => {
 
-  it('assainit les marges et cumule l\'empilement', () => {
+  it('assainit les marges et empile par la hauteur réelle', () => {
     const marges = labelMarges({
       'x-etiquettes': [
         { valeur: 'a', marge_basse: 8 },
@@ -324,11 +359,31 @@ describe('labelMarges et defaultGeometries (unitaire)', () => {
       { haute: 0, basse: 0 }
     ]);
 
-    expect(defaultGeometries(marges, 3).map((g) => g.dy))
-      .toEqual([ -18, 12, 32 ]);
+    // hauteurs 16 / 32 (deux lignes) / 16 — centres attendus :
+    // base = ECART_BASE
+    // rang 0 : -(base + 8 + 8) ; rang 1 : base + 6 + 16 ;
+    // rang 2 : (base + 6 + 32 + 4) + 0 + 8
+    expect(defaultGeometries(marges, [ 16, 32, 16 ]).map((g) => g.dy))
+      .toEqual([
+        -(ECART_BASE + 16),
+        ECART_BASE + 22,
+        ECART_BASE + 50
+      ]);
 
-    // sans marges : exactement la 0.2.1
-    expect(defaultGeometries([], 3).map((g) => g.dy))
-      .toEqual([ -10, 6, 22 ]);
+    // sans marges : bord à bord autour du trait et sous la pile
+    expect(defaultGeometries([], [ 16, 32, 16 ]).map((g) => g.dy))
+      .toEqual([
+        -(ECART_BASE + 8),
+        ECART_BASE + 16,
+        ECART_BASE + 40
+      ]);
+
+    // un rang vide (hauteur 0) ne compte que ses marges
+    expect(defaultGeometries(marges, [ 16, 0, 16 ]).map((g) => g.dy))
+      .toEqual([
+        -(ECART_BASE + 16),
+        ECART_BASE + 6,
+        ECART_BASE + 18
+      ]);
   });
 });

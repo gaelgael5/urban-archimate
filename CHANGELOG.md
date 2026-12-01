@@ -3,6 +3,30 @@
 Versionnage sémantique. Le paquet est publié sur PyPI
 (`pip install urban-archimate==x.y.z`) à chaque étiquette `vx.y.z`.
 
+## 0.2.4 — 1er décembre 2026
+
+- **Étiquettes des liens : empilement par la hauteur réelle.** Les
+  étiquettes se posent par leurs bords, à partir de leur hauteur
+  mesurée (lignes et fond compris) : la première au-dessus du trait
+  par son bord bas, les suivantes bord à bord dessous — une
+  étiquette sur plusieurs lignes ne chevauche plus ni le trait ni
+  ses voisines. `marge_haute` et `marge_basse` deviennent l'écart en
+  pixels **entre bords** (entre le trait et la première, entre deux
+  voisines), en plus d'un petit écart de base de 3 px. Une étiquette
+  vide ne compte que ses marges ; une étiquette déplacée à la main
+  garde sa position enregistrée.
+- **Étiquettes des liens : largeur réglable.** Nouvelle clé
+  facultative `largeur` (pixels, ramenée dans 40..600) dans chaque
+  entrée de `x-etiquettes` : le texte s'habille à cette largeur au
+  lieu de 90 px, et l'étiquette fait cette largeur. Une étiquette
+  sélectionnée se redimensionne aussi **à la souris** ; cette
+  largeur l'emporte sur celle du type, s'enregistre avec la position
+  (nouveau champ `largeur` dans `libelle` / `libelles.<rang>` du
+  graphique) et disparaît au retour à la largeur par défaut.
+- **Sélection multiple : Ctrl + clic** (Cmd + clic sur macOS)
+  ajoute un élément à la sélection ou l'en retire, comme Maj +
+  clic. Maj + clic, le lasso et Ctrl + glisser sont inchangés.
+
 ## 0.2.3 — 1er décembre 2026
 
 - **Correctif important** : glisser un objet à la souris le déplace à
