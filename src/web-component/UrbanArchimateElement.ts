@@ -52,7 +52,7 @@ const COMPONENT_CSS = `
 export class UrbanArchimateElement extends HTMLElement {
 
   static get observedAttributes(): string[] {
-    return [ 'read-only', 'no-properties' ];
+    return [ 'read-only', 'no-properties', 'toolbox-accordeon' ];
   }
 
   private _editor: UrbanArchimateEditor | null = null;
@@ -84,7 +84,8 @@ export class UrbanArchimateElement extends HTMLElement {
   }
 
   attributeChangedCallback(name: string): void {
-    if ((name === 'read-only' || name === 'no-properties') &&
+    if ((name === 'read-only' || name === 'no-properties' ||
+        name === 'toolbox-accordeon') &&
         this.shadowRoot && this._editor) {
       // the mode changes the editing surface: rebuild the editor
       this._createEditor();
@@ -123,6 +124,23 @@ export class UrbanArchimateElement extends HTMLElement {
       this.setAttribute('no-properties', '');
     } else {
       this.removeAttribute('no-properties');
+    }
+  }
+
+  /**
+   * `toolbox-accordeon`: every toolbox group starts collapsed and at
+   * most one is open at a time. Absent, groups are independent and
+   * start open.
+   */
+  get toolboxAccordeon(): boolean {
+    return this.hasAttribute('toolbox-accordeon');
+  }
+
+  set toolboxAccordeon(value: boolean) {
+    if (value) {
+      this.setAttribute('toolbox-accordeon', '');
+    } else {
+      this.removeAttribute('toolbox-accordeon');
     }
   }
 
@@ -216,7 +234,8 @@ export class UrbanArchimateElement extends HTMLElement {
       container,
       delegates: this._delegates,
       readOnly: this.readOnly,
-      propertyPanel: !this.noProperties
+      propertyPanel: !this.noProperties,
+      toolboxAccordeon: this.toolboxAccordeon
     });
 
     this._editor.on('changed', (detail) => this._dispatch('changed', detail));

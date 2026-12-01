@@ -280,6 +280,75 @@ describe('boîte à outils fournie par l\'hôte', () => {
       .getAttribute('aria-expanded')).toBe('false');
   });
 
+  it('mode accordéon : tous repliés au chargement, un seul ouvert à la fois', async () => {
+    const { groupes, objets } = buildToolbox();
+    const delegue = vi.fn(async () => groupes);
+    const drop = vi.fn(async (cle) => objets[ cle ]);
+
+    const container2 = createContainer();
+    const editor2 = new UrbanArchimateEditor({
+      container: container2,
+      delegates: { toolbox: delegue, drop },
+      toolboxAccordeon: true
+    });
+
+    try {
+      await editor2.load(exampleYaml);
+
+      const entetes = () => [ ...container2.querySelectorAll(
+        '.ua-toolbox-groupe-titre') ];
+      const ouverts = () => entetes().filter(
+        (entete) => entete.getAttribute('aria-expanded') === 'true');
+      const entete = (nom) => entetes().find(
+        (element) => element.textContent.includes(nom));
+
+      // au chargement, tout est replié
+      expect(ouverts()).toEqual([]);
+
+      // ouvrir « Application » puis « Métier » : un seul ouvert
+      entete('Objets — Application').click();
+      expect(ouverts().length).toBe(1);
+      expect(ouverts()[ 0 ].textContent).toContain('Objets — Application');
+
+      entete('Objets — Métier').click();
+      expect(ouverts().length).toBe(1);
+      expect(ouverts()[ 0 ].textContent).toContain('Objets — Métier');
+
+      // replier le groupe ouvert : tout replié
+      entete('Objets — Métier').click();
+      expect(ouverts()).toEqual([]);
+
+      // le groupe ouvert survit à un rafraîchissement des groupes
+      entete('Objets — Application').click();
+      await editor2.refreshToolbox();
+      expect(ouverts().length).toBe(1);
+      expect(ouverts()[ 0 ].textContent).toContain('Objets — Application');
+
+      // le groupe ouvert disparaît des groupes : tout replié
+      delegue.mockImplementation(async () => groupes.filter(
+        (groupe) => groupe.id !== 'objets-application'));
+      await editor2.refreshToolbox();
+      expect(ouverts()).toEqual([]);
+
+      // le filtre montre les correspondances malgré l'accordéon,
+      // l'effacer rend l'état replié
+      const recherche = container2.querySelector('.ua-toolbox-recherche');
+      recherche.value = 'facture';
+      recherche.dispatchEvent(new Event('input'));
+      expect(container2.querySelectorAll('.ua-outil').length)
+        .toBeGreaterThan(0);
+      expect(getComputedStyle(
+        container2.querySelector('.ua-outil')).display).not.toBe('none');
+
+      recherche.value = '';
+      recherche.dispatchEvent(new Event('input'));
+      expect(ouverts()).toEqual([]);
+    } finally {
+      editor2.destroy();
+      container2.remove();
+    }
+  });
+
   it('la boîte à outils se redimensionne par sa poignée', () => {
     const toolbox = container.querySelector('.ua-toolbox');
     const poignee = toolbox.nextElementSibling;

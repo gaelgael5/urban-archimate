@@ -89,6 +89,14 @@ export interface EditorOptions {
    * hidden, and only shows up while a new relation is being filled.
    */
   propertyPanel?: boolean;
+
+  /**
+   * Toolbox accordion mode (default false): every group starts
+   * collapsed on a model load, and opening one folds the one that
+   * was open — at most one group open at a time. Off, the groups
+   * are independent and start open (the 0.2.0 behavior).
+   */
+  toolboxAccordeon?: boolean;
 }
 
 type Listener = (payload: unknown) => void;
@@ -193,6 +201,7 @@ export class UrbanArchimateEditor {
 
       this._toolbox = new Toolbox({
         container: toolboxHost,
+        accordeon: !!options.toolboxAccordeon,
         onArm: (tool) => {
           this._armedTool = tool;
           this._canvasHost.style.cursor = tool ? 'crosshair' : '';
@@ -471,6 +480,9 @@ export class UrbanArchimateEditor {
 
     this._updateViewTabs();
     await this._refreshToolbox();
+
+    // accordion mode: a freshly loaded model starts all-collapsed
+    this._toolbox?.collapseAll();
 
     this._emit('import.done', { warnings });
 

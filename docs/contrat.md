@@ -179,6 +179,15 @@ attributs de base. Une valeur facultative vide n'est pas envoyée.
   `SaveResult.nouvellesRelations` ; une relation existante jamais.
   Sans ce délégué, le comportement actuel reste (`allowedRelations`
   puis panneau interne).
+- **Boîte à outils en accordéon** : l'attribut `toolbox-accordeon` du
+  composant (option `toolboxAccordeon` de l'éditeur) replie tous les
+  groupes au chargement d'un modèle et n'en laisse qu'un seul ouvert
+  à la fois — en ouvrir un replie le précédent, replier celui qui est
+  ouvert laisse tout replié. Quand l'hôte renvoie les groupes, le
+  groupe ouvert le reste s'il existe encore (même id) ; disparu, tout
+  est replié, et un groupe nouveau arrive replié. Le filtre texte
+  garde son comportement. Sans le réglage, les groupes restent
+  indépendants et dépliés au chargement.
 - **Boîte à outils tenue à jour** : le contexte passé au délégué
   `toolbox` porte, en plus de `pointDeVue` et `vueId`, les clés des
   éléments retenus du modèle (`elements`) et celles des éléments
