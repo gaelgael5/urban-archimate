@@ -3,6 +3,31 @@
 Versionnage sémantique. Le paquet est publié sur PyPI
 (`pip install urban-archimate==x.y.z`) à chaque étiquette `vx.y.z`.
 
+## 0.2.5 — 3 décembre 2026
+
+- **Notices de licence livrées avec le code.** Les versions 0.1.0 à
+  0.2.4 ont été publiées sans aucune notice : la wheel ne contenait ni
+  `LICENSE`, ni `NOTICE`, et `urban-archimate.js`, qui embarque le
+  code de 25 projets tiers (MIT, ISC, BSD-3-Clause, Apache-2.0), n'en
+  gardait aucune trace. Désormais :
+  - `THIRD-PARTY-LICENSES.txt` (texte complet de chaque licence et de
+    chaque NOTICE) est généré à chaque construction à partir de ce qui
+    est réellement embarqué, et la CI vérifie qu'il est à jour ;
+  - `urban-archimate.js` commence par une bannière de licence qui
+    renvoie à ce fichier ;
+  - la wheel déclare `LICENSE`, `NOTICE` et `THIRD-PARTY-LICENSES.txt`
+    (métadonnées `License-File`) et `mount()` les sert à côté du JS ;
+  - le site de démonstration publie ces notices et la licence des
+    polices IBM Plex, avec un lien en pied de page.
+- **Documentation en anglais et en français** : `README.md` (anglais)
+  et `README.fr.md`, contrat du composant en anglais
+  (`docs/contract.md`) à côté de la version française
+  (`docs/contrat.md`), et synthèse des licences du composant et de
+  tout ce qu'il utilise (`docs/licenses.md`, `docs/licences.md`). Le
+  contrat décrit maintenant l'élément `<urban-archimate>` (attributs,
+  méthodes, événements) et le délégué `connect`.
+- Aucun changement de comportement du composant.
+
 ## 0.2.4 — 1er décembre 2026
 
 - **Étiquettes des liens : empilement par la hauteur réelle.** Les
