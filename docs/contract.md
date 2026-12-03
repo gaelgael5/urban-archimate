@@ -1,0 +1,433 @@
+# urban-archimate component contract
+
+> Version française : [contrat.md](./contrat.md)
+
+The component provides the diagram and the transformation of the YAML
+document. **It never touches the disk**: the host (Ossie-studio or the
+demonstration page) reads and writes the files and remains **the only
+source** of the objects, the types, the translation rules and the
+relationship rules. The component does not know Ossie-studio: it only
+knows a document and delegates, and it bundles no catalogue.
+
+The YAML structures and their French keys are defined identically on
+the Ossie-studio side (ticket "Format of the model, the rules file and
+the graphics file" of the epic "Cartography — models and views"). The
+API names (methods, events, delegates) are shared with `urban-bpmn`.
+
+The data keys stay in French (`cle`, `nom`, `proprietes`, `vues`,
+`noeuds`, `connexions`…): they are part of the contract shared with
+the host, so this English version keeps them as they are.
+
+The TypeScript types are authoritative:
+[`src/contract/types.ts`](../src/contract/types.ts), published with the
+package. The JSON Schema of the hydrated model:
+[`schema/hydrated-model.schema.json`](../schema/hydrated-model.schema.json).
+
+## Input — the hydrated model
+
+The host passes the model document, each reference completed with its
+content (`data`):
+
+```yaml
+id: MOD-BOUTIQUE-APPLICATIF
+nom: Boutique — vue applicative
+regles:    { chemin: cartographie/regles/standard.rules.yaml, data: { … } }
+graphique: { chemin: …/boutique-applicatif.graphique.yaml,   data: { … } }
+types:                        # schemas of the object types present
+  - { chemin: cartographie/types/application.schema.yaml, data: { title: Application, x-archimate: ApplicationComponent, … } }
+documents:                    # one document = one object
+  - { chemin: cartographie/objets/application/app-boutique.yaml, data: { cle: APP-BOUTIQUE, type: application, nom: …, … } }
+elements: [ APP-BOUTIQUE, OBJ-COMMANDE ]        # retained keys
+relationships: [ REL-BOUTIQUE-ECRIT-COMMANDE ]
+vues:
+  - id: VUE-COOPERATION
+    noeuds: [ … ]             # nodes (own id, object key), nesting, notes, frames
+    connexions: [ … ]
+```
+
+- The **type** of an object is a host type; its schema (`types`) gives
+  the ArchiMate type (`x-archimate`) and the added properties.
+- The **rules** file says how an object becomes an ArchiMate element
+  (see "Applying the rules"); the `defaut` rule is provided by the
+  host like the other blocks.
+- The **graphics** file only holds the drawing: absolute positions or
+  positions relative to another node (`relatif`/`dx`/`dy`), sizes
+  (`l`/`h`), anchors, bends (`points`), position of the texts
+  (`libelle`).
+- **Relationships are objects**: same documents, with `source` and
+  `cible` (target) in addition.
+- The full example of the repository:
+  [`examples/boutique/modele-hydrate.yaml`](../examples/boutique/modele-hydrate.yaml).
+
+An invalid model is **refused** with a `ModelValidationError` whose
+entries each name the faulty element. Checks on load:
+
+1. a key of `elements` or `relationships` missing from `documents`;
+2. a retained relationship whose source or target is not retained;
+3. a node or connection that points to a key that is not retained, or
+   to an unknown node;
+4. a document none of whose objects is retained;
+5. a graphics entry with no matching node or connection (**ignored
+   and reported** as a warning, without refusal).
+
+## Delegates (functions provided by the host)
+
+```ts
+interface Delegates {
+  toolbox?(context: { pointDeVue?, vueId?, elements?, elementsVue? }): ToolGroup[] | Promise<ToolGroup[]>;
+  drop?(cle: string): DropResult | Promise<DropResult>;
+  allowedRelations?(cleSource, cleCible): AllowedRelationType[] | Promise<AllowedRelationType[]>;
+  connect?(cleSource, cleCible): ConnectResult | null | Promise<ConnectResult | null>;
+}
+```
+
+- **`toolbox`**: the content of the toolbox for the current view
+  (groups; for each tool: `libelle` (label), `icone` (icon — URL or
+  inline SVG), `cle` (key)). Called on every view change, with the
+  viewpoint: the host does the filtering.
+- **`drop`**: called **once**, with the key, when a tool is dropped.
+  The host returns the object (`chemin` + `data`), the schema of its
+  type if not already known, and the rules block of that type.
+- **`allowedRelations`**: called **once**, with the two keys, before
+  two nodes are connected. The host returns the allowed relationship
+  types (each with its ArchiMate type and the schema that drives the
+  property grid). If it returns none, the connection is refused with a
+  message naming both objects.
+- **`connect`** (optional): takes over the whole connect gesture
+  instead of `allowedRelations`; see "Relationship creation delegated
+  to the host" below.
+
+The component never makes up what a delegate should have answered: a
+missing delegate disables the matching interaction.
+
+## The `<urban-archimate>` element
+
+The custom element carries the same contract as the
+`UrbanArchimateEditor` facade. Its styles are isolated (shadow DOM).
+
+| Attribute | Property | Effect |
+|---|---|---|
+| `read-only` | `readOnly` | read-only: no change possible, no change event |
+| `no-properties` | `noProperties` | hides the built-in property grid (the host plugs in its own) |
+| `toolbox-accordeon` | `toolboxAccordeon` | accordion toolbox (see below) |
+
+| Method | Role |
+|---|---|
+| `delegates` (property) | the functions provided by the host |
+| `loadModel(modele)` | loads a hydrated model (object or YAML text); returns the warnings |
+| `save()` | returns `{ modele, graphique, nouvellesRelations }` |
+| `updateObject(objet)` | updates an already loaded object, without reloading |
+| `refreshToolbox()` | asks for the toolbox again, immediately |
+| `exportExchange()` | returns the Open Group exchange format (XSD 3.1) as XML |
+| `setCurrentVue(vueId)` | shows another view of the model |
+| `editor` (property) | the underlying `UrbanArchimateEditor` facade |
+
+| Event | When | `detail` |
+|---|---|---|
+| `changed` | on every change | — |
+| `selection` | on every selection change | see "Other" |
+| `vue-changed` | when the displayed view changes | `{ vueId }` |
+| `import-done` | at the end of a load | `{ warnings }` |
+
+The Python module serves the element and its files at the chosen
+path: `urban-archimate.js`, the TypeScript types (`types/`), the JSON
+Schema, and the licenses (`LICENSE`, `NOTICE`,
+`THIRD-PARTY-LICENSES.txt`; see [licenses.md](./licenses.md)).
+
+## Output — saving
+
+```ts
+const { modele, graphique, nouvellesRelations } = editor.save();
+```
+
+- **`modele`**: the model **without the `data`** (paths only), ready
+  to write — the `types` list, a hydration artefact, goes away.
+- **`graphique`**: the content of the graphics file.
+- **`nouvellesRelations`** (new relationships): the relationships
+  drawn on the diagram that do not exist yet on the host side
+  (complete objects, with `source`, `cible`, `proprietes`); the host
+  creates the files and checks key uniqueness. They only enter
+  `documents` once rehydrated by the host.
+
+The component keeps the model **clean**: it does not return a document
+none of whose objects is retained, nor a node pointing to a key that
+is not retained.
+
+## Basic ArchiMate attributes
+
+Convention shared with Ossie-studio ("the attributes specific to
+ArchiMate are stored with the ArchiMate values, the screen showing the
+French labels"):
+
+| ArchiMate type | Object property | Values | Displayed labels |
+|---|---|---|---|
+| `Access` | `proprietes.acces` | `Read`, `Write`, `ReadWrite` (absent = unspecified) | lecture, écriture, lecture-écriture |
+| `Influence` | `proprietes.modificateur` | free text (`+`, `++`, `-`, …) | — |
+| `Association` | `proprietes.dirigee` | `true` (absent = undirected) | dirigée |
+| `Junction` | `proprietes.jonction` | `And`, `Or` (absent = `And`) | et, ou |
+
+The host has a single `Junction` type; the component resolves the
+attribute into an "and" junction (filled circle) or an "or" junction
+(hollow circle), both when rendering and in the Open Group export
+(`AndJunction` / `OrJunction`). In a rules block, the `junctionType`
+key can say where to read the value (path `$.proprietes.jonction` or
+literal); without a block, the object's `jonction` property is read
+directly.
+
+The property grid of a new relationship is built from the schema of
+the type returned by the `allowedRelations` delegate (strings, numbers,
+enumerations, booleans, required fields) and from these basic
+attributes. An empty optional value is not sent.
+
+## Other
+
+- **Read-only**: `readOnly` option; no change possible and no change
+  event emitted.
+- **Events**: `changed` on every change (the host's "modified"
+  indicator); `selection` on every selection change. Its detail
+  carries the first selected element (`cle`, `viewElementId`, `kind` —
+  `node`, `connection`, `note`, `cadre` (frame), or `null` when the
+  selection is empty), the full list `elements` (one entry per
+  selected element, in selection order, each with `cle` — absent for a
+  note or a frame —, `viewElementId` and `kind`), and `nombre`, the
+  number of selected elements (`elements.length`).
+- **Relationship labels**: a connection whose relationship has a name
+  shows it at the middle of the line; no name, no label. The schema of
+  a relationship type can carry **`x-etiquettes`**, an ordered list
+  that replaces this default label: each entry has a `valeur` (value:
+  a path into the object such as `$.nom` or `$.proprietes.acces`, or a
+  literal — a value that resolves empty is not shown) and an optional
+  `couleur` (CSS color of the text; absent, the notation text color).
+  The labels stack at the middle of the line, move with the mouse,
+  follow the line, and their positions are saved in the graphics file:
+  `connexions.<id>.libelle` (`{ position, dx, dy }` — `position`
+  between 0 and 1 along the line) for the first one,
+  `connexions.<id>.libelles` (same shapes, by rank `"1"`, `"2"`, …)
+  for the next ones; a label never moved saves nothing. `updateObject`
+  recomputes the texts; a label whose value was empty when the view
+  was mounted appears the next time the view is opened. In read-only
+  mode, the labels show at their saved positions.
+
+  Each entry of `x-etiquettes` accepts four more optional keys.
+  **`fond`** (background: a CSS color, same convention as `couleur`)
+  draws a rectangle behind the text, fitted to the text with a small
+  fixed inset chosen by the component — the rectangle is part of the
+  label: clicking or dragging it is clicking or dragging the label.
+  **`marge_haute`** and **`marge_basse`** (top and bottom margins:
+  pixels, integers ≥ 0) are gaps **between edges** in the default
+  stack. Labels stack by their real height (lines and background
+  included): the first one is placed by its bottom edge above the
+  line, the next ones edge to edge below it. A small base gap (3 px)
+  separates the line from the nearest label on each side; the first
+  label's `marge_basse` pushes it further up from the line (its
+  `marge_haute` has no effect); below the line, the gap between two
+  neighbours is the `marge_basse` of the upper one plus the
+  `marge_haute` of the lower one. The default place of a label counts
+  the heights and margins of all the labels before it in the list — a
+  label not drawn (empty value) only counts its margins.
+  **`largeur`** (width: pixels, 40 to 600) replaces the automatic wrap
+  width (90 px) for every label of that rank: the text wraps at that
+  width and the label is that wide. A label can also be widened or
+  narrowed **with the mouse** (selection handles): that width wins
+  over the type's, is saved with the position
+  (`connexions.<id>.libelle.largeur` or `libelles.<rank>.largeur`) and
+  disappears when the label is back at its default width. Margins and
+  width only change the default place and shape: a label moved with
+  the mouse keeps its saved position. An unreadable value (negative or
+  non-numeric margin, empty `fond`, non-numeric `largeur`) counts as
+  absent, and an out-of-range `largeur` is clamped into range, without
+  refusing the model: checking the values is the host's job.
+
+- **Multiple selection**: Shift + click or Ctrl + click (Cmd + click
+  on macOS) adds an element to the selection or removes it; Shift +
+  drag on the background draws a lasso. The following gestures (move,
+  remove from the view) apply to the whole selection.
+- **Relationship creation delegated to the host**: with the optional
+  `connect(cleSource, cleCible)` delegate, the connect gesture goes
+  entirely to the host — the component opens no internal panel and
+  does not consult `allowedRelations`. The host returns the
+  relationships to place (`relations`: full data, existing ones with
+  their `chemin` or new ones without `chemin`), and if needed the
+  schemas (`schemasType`) and rules blocks (`regles`) of relationship
+  types still unknown to the component. Each relationship is placed in
+  the direction its `source` and `cible` give, even if opposite to the
+  gesture; a relationship already placed between those nodes is not
+  duplicated; `null` or an empty list cancels the gesture without
+  placing or emitting anything. A relationship without `chemin` comes
+  out in `SaveResult.nouvellesRelations`; an existing one never does.
+  Without this delegate, the previous behavior stays
+  (`allowedRelations` then the internal panel).
+- **Accordion toolbox**: the component's `toolbox-accordeon` attribute
+  (the editor's `toolboxAccordeon` option) collapses every group when
+  a model is loaded and keeps at most one open at a time — opening one
+  collapses the previous one, collapsing the open one leaves
+  everything collapsed. When the host sends the groups again, the open
+  group stays open if it still exists (same id); if it is gone,
+  everything is collapsed, and a new group arrives collapsed. The text
+  filter keeps its behavior. Without the setting, groups stay
+  independent and expanded on load.
+- **Toolbox kept up to date**: the context passed to the `toolbox`
+  delegate carries, besides `pointDeVue` and `vueId`, the keys of the
+  model's retained elements (`elements`) and those of the elements
+  placed in the current view (`elementsVue`), from the live state of
+  the drawing. The component asks for the toolbox again when that set
+  changes (drop, removal, undo/redo, load, view change); a burst of
+  changes is grouped into a single call (debounce of about 300 ms),
+  and nothing is asked when the keys did not move. `refreshToolbox()`
+  (on the element and the facade) forces the refresh immediately. The
+  text filter, the armed tool and the collapsed state of the groups
+  survive the refresh.
+- **Updating a loaded object**: the host, the only source of the
+  objects, passes the modified version through `updateObject(objet)`
+  (on the `<urban-archimate>` element and on the facade). The full
+  contract object replaces the data of the object with the same `cle`,
+  and the drawing follows at once in every view (label, attributes and
+  properties as the rules compute them), without reloading: current
+  view, selection, zoom and position stay as they are. The update does
+  not emit `changed` and changes neither the saved model nor the
+  graphics (`save()` returns the same thing as before); it also works
+  in read-only mode. The method refuses, with an error naming the key
+  and without changing anything: an unknown or malformed key, a `type`
+  different from the loaded one, a different `source` or `cible` for a
+  relationship, and an update whose rules resolve another ArchiMate
+  type (for example a junction that changes kind) — reload the model
+  in that case.
+- **Theme**: see below.
+
+## Theme
+
+The component's interface (toolbox, property grid, view tabs, drawing
+surface, selection marks) follows the Ossie Studio identity,
+"Cartographe" (`docs/identite-visuelle.md` in ossie-studio): IBM Plex
+Sans / Mono, monospace lettering for short labels and identifiers,
+sharp corners and one-pixel strokes, no shadow except on what floats,
+a dot grid on the drawing surface, the active tab as a "station" on
+its line, a single line color (teal). **The default values are those
+of this identity**: with no setting at all, the component fits.
+
+The **notation** follows the style of Ossie's diagrams ("Application"
+view, raw graph): each element is a **white block** with a
+`--border-strong` stroke and a semibold `--text` label, like Ossie's
+blocks. The ArchiMate specification does not standardise colors (the
+yellow / cyan / green fills are only a convention of its figures);
+here the **layer** of an element is a **line**, in the subway-map
+sense: a **4 px band on the left edge** and the **pictogram**, in the
+color of the layer's line, taken from the palette of Ossie's `RailMap`
+(Okabe-Ito, readable by color-blind people) while keeping the hue
+family of the convention when possible:
+
+| Layer | Line |
+|---|---|
+| Strategy | vermilion `#D55E00` |
+| Business | orange `#E69F00` |
+| Application | blue `#0072B2` |
+| Technology, Physical | green `#009E73` |
+| Implementation and migration | pink `#CC79A7` |
+| Motivation | sky `#56B4E9` |
+| Other (location, grouping) | slate `#4F626E` |
+
+Relationships are slate strokes (`--muted`), stronger than Ossie's
+links (`--border-strong`) because in ArchiMate the dashes and the
+arrowhead carry the relationship type. The selection stays teal.
+
+These colors are `--ua-notation-*` tokens, read **when the editor is
+created** (they become the default style of the drawn elements): a
+token change takes effect at the next load of the component. They are
+written neither in the saved graphics nor in the Open Group export.
+
+The **toolbox icons** are provided by the host. To keep them in the
+same palette as the diagram, an inline SVG icon can point to the
+tokens: it is rendered in the component's shadow DOM, where they are
+defined — for example
+`<rect … style="fill: var(--ua-notation-element); stroke: var(--ua-notation-trait)"/>`
+followed by a band `style="fill: var(--ua-notation-metier)"`
+(this is what the demonstration site does, `site/hote.ts`).
+
+Every interface color is a `--ua-*` token; the host sets them on the
+element (custom properties pierce the shadow DOM, and a host rule on
+`urban-archimate { … }` wins over the default values).
+`test/unit/theme.spec.js` refuses a hard-coded color, a token not
+declared or not documented in the French contract, and a text /
+background pair below the WCAG AA threshold.
+
+| Token | Role | Ossie token |
+|---|---|---|
+| `--ua-police` | interface font | `--font-ui` |
+| `--ua-police-mono` | monospace: labels, identifiers | `--mono` |
+| `--ua-police-diagramme` | labels drawn in the diagram (read when the editor is created); default: `--ua-police` | — |
+| `--ua-texte` | text | `--text` |
+| `--ua-texte-secondaire` | secondary text, labels | `--muted` |
+| `--ua-fond` | drawing surface background, neutral hover | `--bg` |
+| `--ua-trame-point` | grid dots (`transparent`: no grid) | `--grid-dot` |
+| `--ua-fond-panneau` | panels, fields | `--panel` |
+| `--ua-fond-discret` | chips (viewpoint) | `--surface-muted` |
+| `--ua-bordure` | strokes, tab line | `--border` |
+| `--ua-bordure-forte` | borders of panels, fields, buttons | `--border-strong` |
+| `--ua-accent` | line color: primary button, selection, active tab | `--primary` |
+| `--ua-accent-survol` | primary button hover | `--primary-hover` |
+| `--ua-accent-texte` | text on the accent | `--primary-fg` |
+| `--ua-accent-fond` | background of a selected entry (armed tool) | `--chip-bg` |
+| `--ua-accent-fond-texte` | text on that background | `--chip-fg` |
+| `--ua-erreur` | error text | `--danger-fg` |
+| `--ua-erreur-fond` | tinted error background | `--danger-bg` |
+| `--ua-focus` | keyboard focus ring; default: `--ua-accent` | — |
+| `--ua-rayon` | panel radius | `--radius` |
+| `--ua-rayon-sm` | radius of buttons, fields, chips | `--radius-sm` |
+| `--ua-ombre` | shadow of what floats (context pad, menus) | `--shadow` |
+| `--ua-notation-strategie` | line of the Strategy layer (band, pictogram) | — |
+| `--ua-notation-metier` | line of the Business layer | — |
+| `--ua-notation-application` | line of the Application layer | — |
+| `--ua-notation-technologie` | line of the Technology layer | — |
+| `--ua-notation-physique` | line of the Physical layer | — |
+| `--ua-notation-implementation` | line of the Implementation and migration layer | — |
+| `--ua-notation-motivation` | line of the Motivation layer | — |
+| `--ua-notation-autre` | line of the other elements (location, grouping) | `--muted` |
+| `--ua-notation-element` | block background | `--panel` |
+| `--ua-notation-note` | note background | `--panel` |
+| `--ua-notation-trait` | stroke of blocks, frames, notes | `--border-strong` |
+| `--ua-notation-relation` | relationships, their arrowheads, junctions | `--muted` |
+| `--ua-notation-texte` | diagram labels | `--text` |
+| `--ua-notation-fond` | hollow marks (open arrowheads, empty diamond, Or junction) | `--panel` |
+
+The bridge to set in Ossie Studio (`frontend/src/styles.css`), so that
+a change of Ossie's palette propagates to the component:
+
+```css
+urban-archimate {
+  --ua-police: var(--font-ui);
+  --ua-police-mono: var(--mono);
+  --ua-texte: var(--text);
+  --ua-texte-secondaire: var(--muted);
+  --ua-fond: var(--bg);
+  --ua-trame-point: var(--grid-dot);
+  --ua-fond-panneau: var(--panel);
+  --ua-fond-discret: var(--surface-muted);
+  --ua-bordure: var(--border);
+  --ua-bordure-forte: var(--border-strong);
+  --ua-accent: var(--primary);
+  --ua-accent-survol: var(--primary-hover);
+  --ua-accent-texte: var(--primary-fg);
+  --ua-accent-fond: var(--chip-bg);
+  --ua-accent-fond-texte: var(--chip-fg);
+  --ua-erreur: var(--danger-fg);
+  --ua-erreur-fond: var(--danger-bg);
+  --ua-rayon: var(--radius);
+  --ua-rayon-sm: var(--radius-sm);
+  --ua-ombre: var(--shadow);
+  /* notation: Ossie's blocks and strokes; the layer lines keep the
+     RailMap palette (data colors, no token on the Ossie side) */
+  --ua-notation-autre: var(--muted);
+  --ua-notation-element: var(--panel);
+  --ua-notation-note: var(--panel);
+  --ua-notation-trait: var(--border-strong);
+  --ua-notation-relation: var(--muted);
+  --ua-notation-texte: var(--text);
+  --ua-notation-fond: var(--panel);
+}
+```
+
+The fonts are not bundled in the component: it uses those the page has
+loaded (Ossie loads IBM Plex Sans 400/500/600/700 and Mono 400/500/600
+through `@fontsource`, which covers the weights used here). The
+demonstration site (`site/`) is dressed like an Ossie screen and sets
+exactly this bridge.

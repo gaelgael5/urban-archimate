@@ -1,0 +1,136 @@
+# urban-archimate
+
+> English version: [README.md](./README.md)
+
+Éditeur de diagrammes ArchiMate®, livré comme composant web
+(`<urban-archimate>`) et construit sur
+[diagram-js](https://github.com/bpmn-io/diagram-js), le moteur de
+diagrammes du projet [bpmn.io](https://bpmn.io).
+
+Le composant est fait pour des hôtes comme Ossie-studio : **l'hôte
+possède les objets**, leurs types, les règles de traduction et les
+règles de relation ; le composant affiche et modifie des vues ArchiMate
+de ces objets. Il ne touche jamais au disque : c'est l'hôte qui lit et
+écrit les fichiers.
+
+## Ce qu'il fait
+
+- Affiche toute la notation **ArchiMate 3.2** : chaque élément de
+  chaque couche, les jonctions, chaque relation, les notes, les cadres,
+  l'imbrication ([contrôle visuel](./docs/captures/tous-elements.png)).
+- Charge un **modèle YAML hydraté** (objets, types, règles, graphique)
+  et rend, à l'enregistrement, le modèle sans les données, le fichier
+  graphique et les relations tracées par l'utilisateur.
+- **Boîte à outils fournie par l'hôte**, remplie avec les vrais objets
+  de sa cartographie ; on pose par glisser-déposer ou par clic.
+- **Règles de relation venant de l'hôte** : une liaison interdite est
+  refusée ; l'hôte peut aussi prendre tout le geste de liaison en
+  charge.
+- **Grille de propriétés** pilotée par le schéma du type (ou masquée,
+  pour que l'hôte branche la sienne).
+- **Plusieurs vues** par modèle, avec des onglets ; **étiquettes des
+  relations** configurables (valeurs, couleurs, fond, marges, largeur).
+- **Export au format d'échange Open Group** (XSD 3.1), lecture seule,
+  thème par variables CSS (`--ua-*`).
+
+## Installation et utilisation
+
+Le composant est publié sur **PyPI** (paquet `urban-archimate`). Il
+embarque le JS construit, les types TypeScript du contrat, le JSON
+Schema du modèle hydraté et les notices de licence.
+
+```bash
+pip install urban-archimate==0.2.5
+```
+
+```python
+import urban_archimate
+urban_archimate.mount(app, "/api/archimate")   # FastAPI / Starlette
+```
+
+```html
+<script type="module" src="/api/archimate/urban-archimate.js"></script>
+<urban-archimate toolbox-accordeon></urban-archimate>
+<script type="module">
+  const editeur = document.querySelector('urban-archimate');
+  // connect (facultatif) prend tout le geste de liaison : l'hôte rend
+  // les relations à poser, le composant n'ouvre aucun panneau interne
+  editeur.delegates = { toolbox, drop, allowedRelations, connect };
+  editeur.addEventListener('changed', (e) => { /* marquer « modifié » */ });
+  editeur.addEventListener('selection', (e) => { /* e.detail.elements */ });
+  await editeur.loadModel(modeleHydrate);
+  const { modele, graphique, nouvellesRelations } = editeur.save();
+</script>
+```
+
+Attributs : `read-only`, `no-properties` (masque la grille de
+propriétés intégrée), `toolbox-accordeon` (un seul groupe d'outils
+ouvert à la fois). Les styles sont isolés (shadow DOM) ; par défaut, le
+composant porte l'identité « Cartographe » d'Ossie Studio.
+
+## Documentation
+
+| Sujet | Français | English |
+|---|---|---|
+| Contrat du composant (modèle, délégués, élément, événements, thème) | [docs/contrat.md](./docs/contrat.md) | [docs/contract.md](./docs/contract.md) |
+| Licences du composant et de tout ce qu'il utilise | [docs/licences.md](./docs/licences.md) | [docs/licenses.md](./docs/licenses.md) |
+| Changements par version | [CHANGELOG.md](./CHANGELOG.md) | [CHANGELOG.md](./CHANGELOG.md) (en français) |
+
+Les types TypeScript font foi :
+[`src/contract/types.ts`](./src/contract/types.ts).
+
+## Démonstration
+
+Le dépôt embarque un **site de démonstration** (`site/`) : un hôte
+statique dans un domaine neutre (une boutique en ligne) qui possède les
+fichiers (un objet par fichier, types, règles, deux modèles et leurs
+graphiques), hydrate un modèle, fournit la boîte à outils et répond aux
+délégués. Boutons : lecture seule, affichage du modèle enregistré, du
+graphique et des nouvelles relations tels que le composant les rend,
+export Open Group.
+
+Il est publié sur **GitHub Pages** par la CI à chaque poussée sur
+`main` : <https://gaelgael5.github.io/urban-archimate/>.
+
+```bash
+npx vite --config site/vite.config.js   # développement
+npm run build:site                      # construction (dist-site/)
+```
+
+## Développement
+
+```bash
+npm install
+npm run lint        # eslint
+npm run typecheck   # tsc
+npm test            # vitest : unitaires (node) + navigateur (vrai Chromium)
+npm run build       # bibliothèque dans dist/ + THIRD-PARTY-LICENSES.txt
+npm run build:python  # assemble le paquet Python
+```
+
+La publication sur PyPI est faite par la CI à chaque étiquette
+`vX.Y.Z` (versionnage sémantique). Le dépôt est déclaré « trusted
+publisher » du projet PyPI, environnement `pypi`.
+
+## Origine
+
+Ce dépôt reprend et poursuit
+[archimate-js](https://github.com/archimodel/archimate-js) de
+**Vincent Boulet** (licence MIT, version 0.0.4, dernier commit amont en
+novembre 2024). Voir [NOTICE](./NOTICE) pour le commit exact repris.
+Les dépendances ont été montées à leurs versions actuelles (diagram-js
+12 → 15, moddle 5 → 8…), et on a ajouté le contrat du composant, la
+boîte à outils, la grille de propriétés, le composant web et les
+tests.
+
+## Licence
+
+**MIT** — voir [LICENSE](./LICENSE).
+
+`urban-archimate.js` embarque le code de 25 projets tiers, tous sous
+licence permissive (MIT, ISC, BSD-3-Clause, Apache-2.0) : leurs notices
+complètes sont dans [THIRD-PARTY-LICENSES.txt](./THIRD-PARTY-LICENSES.txt),
+livré avec le paquet. La synthèse de chaque licence, et de ce qu'elle
+demande, est dans [docs/licences.md](./docs/licences.md).
+
+ArchiMate® est une marque déposée de The Open Group.

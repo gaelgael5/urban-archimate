@@ -1,54 +1,45 @@
 # urban-archimate
 
-ArchiMate® diagram editor, delivered as a web component and built on
-[diagram-js](https://github.com/bpmn-io/diagram-js), the diagram engine of the
-[bpmn.io](https://bpmn.io) project.
+> Version française : [README.fr.md](./README.fr.md)
 
-`urban-archimate` is developed for [Ossie-studio] style hosts: the host owns
-the objects, the types, the translation rules and the relationship rules; the
-component renders and edits ArchiMate views of those objects. The component
-never touches the disk — the host reads and writes the files.
+ArchiMate® diagram editor, delivered as a web component
+(`<urban-archimate>`) and built on
+[diagram-js](https://github.com/bpmn-io/diagram-js), the diagram engine
+of the [bpmn.io](https://bpmn.io) project.
 
-## Origin
+The component is made for hosts such as Ossie-studio: **the host owns
+the objects**, their types, the translation rules and the relationship
+rules; the component renders and edits ArchiMate views of those
+objects. It never touches the disk — the host reads and writes the
+files.
 
-This repository incorporates and continues
-[archimate-js](https://github.com/archimodel/archimate-js) by **Vincent
-Boulet** (MIT license, version 0.0.4, last upstream commit November 2024). See
-[NOTICE](./NOTICE) for the exact imported commit. What this repository does
-with it:
+## What it does
 
-- dependencies (diagram-js 12 → 15, moddle 5 → 8, …) raised to their current
-  stable versions, with the breakages fixed;
-- a modern build (Vite), linter (ESLint) and test suite (Vitest, running in a
-  real Chromium) wired into GitHub Actions;
-- the embedded relationship tables are exported to
-  [`data/archimate-relationship-tables.json`](./data/archimate-relationship-tables.json)
-  for the host's catalogue; the component itself will receive relationship
-  rules from the host (see the backlog);
-- upcoming: a YAML "hydrated model" contract with host delegates, a
-  host-provided toolbox, a schema-driven property grid, a
-  `<urban-archimate>` custom element published on PyPI as `urban-archimate`.
+- Renders the full **ArchiMate 3.2** notation: every element of every
+  layer, junctions, every relationship, notes, group frames, nesting
+  ([visual check](./docs/captures/tous-elements.png)).
+- Loads a **hydrated YAML model** (objects, types, rules, graphics)
+  and returns, on save, the model without data, the graphics file and
+  the relationships drawn by the user.
+- **Toolbox provided by the host**, filled with the real objects of
+  its cartography; drag and drop or click to place.
+- **Relationship rules from the host**: a forbidden connection is
+  refused; the host can take over the whole connect gesture.
+- **Property grid** driven by the type schema (or hidden, so the host
+  plugs in its own).
+- **Several views** per model, with tabs; configurable **labels on
+  relationships** (values, colors, background, margins, width).
+- **Open Group exchange format** export (XSD 3.1), read-only mode,
+  theme through CSS variables (`--ua-*`).
 
-ArchiMate® is a registered trademark of The Open Group.
+## Install and use
 
-## Notation
-
-The full ArchiMate 3.2 notation (every element of every layer,
-junctions included, every relationship, notes, group frames, nesting)
-is rendered by the component. Visual control:
-[docs/captures/tous-elements.png](./docs/captures/tous-elements.png),
-generated from
-[examples/tous-elements](./examples/tous-elements/modele-hydrate.yaml)
-by `node scripts/capture-examples.mjs`.
-
-## Utilisation
-
-Le composant est publié sur **PyPI** (paquet `urban-archimate`), qui
-embarque le JS construit, les types TypeScript du contrat et le JSON
-Schema du modèle hydraté :
+The component is published on **PyPI** (package `urban-archimate`). It
+ships the built JS, the TypeScript types of the contract, the JSON
+Schema of the hydrated model and the license notices.
 
 ```bash
-pip install urban-archimate==x.y.z
+pip install urban-archimate==0.2.5
 ```
 
 ```python
@@ -58,72 +49,85 @@ urban_archimate.mount(app, "/api/archimate")   # FastAPI / Starlette
 
 ```html
 <script type="module" src="/api/archimate/urban-archimate.js"></script>
-<urban-archimate></urban-archimate>
-<script>
-  const editeur = document.querySelector('urban-archimate');
-  // connect (optionnel) prend tout le geste de liaison : l'hôte rend
-  // les relations à poser, le composant n'ouvre aucun panneau interne
-  editeur.delegates = { toolbox, drop, allowedRelations, connect };
-  editeur.addEventListener('changed', (e) => ...);
-  await editeur.loadModel(modeleHydrate);
-  const { modele, graphique, nouvellesRelations } = editeur.save();
+<urban-archimate toolbox-accordeon></urban-archimate>
+<script type="module">
+  const editor = document.querySelector('urban-archimate');
+  // connect (optional) takes the whole connect gesture: the host returns
+  // the relationships to place, the component opens no internal panel
+  editor.delegates = { toolbox, drop, allowedRelations, connect };
+  editor.addEventListener('changed', (e) => { /* mark as modified */ });
+  editor.addEventListener('selection', (e) => { /* e.detail.elements */ });
+  await editor.loadModel(hydratedModel);
+  const { modele, graphique, nouvellesRelations } = editor.save();
 </script>
 ```
 
-Styles isolés (shadow DOM), thème par variables CSS `--ua-*`, palette
-de notation comprise (couleurs des couches, traits, libellés) : par
-défaut, l'identité « Cartographe » d'Ossie Studio.
-Contrat complet : [docs/contrat.md](./docs/contrat.md). La publication
-PyPI est faite par la CI à chaque étiquette `vx.y.z` (versionnage
-sémantique, [CHANGELOG](./CHANGELOG.md)) — configurer le dépôt comme
-« trusted publisher » du projet PyPI, environnement `pypi`.
+Attributes: `read-only`, `no-properties` (hide the built-in property
+grid), `toolbox-accordeon` (one toolbox group open at a time). Styles
+are isolated (shadow DOM); by default the component wears the
+"Cartographe" identity of Ossie Studio.
 
-## Démonstration
+## Documentation
 
-Le dépôt embarque un **site de démonstration** (`site/`) : un hôte
-statique dans un domaine neutre (une boutique en ligne) qui possède
-les fichiers (un objet par fichier, types, règles, deux modèles et
-leurs graphiques), hydrate un modèle, fournit la boîte à outils et
-répond aux délégués de pose et de relations permises. Boutons :
-lecture seule, affichage du modèle enregistré (sans `data`), du
-graphique et des nouvelles relations tels que le composant les rend,
-export Open Group.
+| Topic | English | Français |
+|---|---|---|
+| Component contract (model, delegates, element, events, theme) | [docs/contract.md](./docs/contract.md) | [docs/contrat.md](./docs/contrat.md) |
+| Licenses of the component and of everything it uses | [docs/licenses.md](./docs/licenses.md) | [docs/licences.md](./docs/licences.md) |
+| Changes per version | [CHANGELOG.md](./CHANGELOG.md) (French) | [CHANGELOG.md](./CHANGELOG.md) |
+
+The TypeScript types are authoritative:
+[`src/contract/types.ts`](./src/contract/types.ts).
+
+## Demonstration
+
+The repository holds a **demonstration site** (`site/`): a static host
+in a neutral domain (an online shop) that owns the files (one object
+per file, types, rules, two models and their graphics), hydrates a
+model, provides the toolbox and answers the delegates. Buttons:
+read-only, display of the saved model, the graphics and the new
+relationships as the component returns them, Open Group export.
+
+It is published on **GitHub Pages** by the CI on every push to `main`:
+<https://gaelgael5.github.io/urban-archimate/>.
 
 ```bash
-npx vite --config site/vite.config.js   # développement
-npm run build:site                      # construction (dist-site/)
+npx vite --config site/vite.config.js   # development
+npm run build:site                      # build (dist-site/)
 ```
-
-Il est publié sur **GitHub Pages** par la CI (`.github/workflows/pages.yml`)
-à chaque poussée sur `main` et à chaque version — activer Pages sur le
-dépôt : Settings → Pages → Source « GitHub Actions ». Aperçus :
-[docs/captures/site-demonstration.png](./docs/captures/site-demonstration.png),
-[docs/captures/site-demonstration-couches.png](./docs/captures/site-demonstration-couches.png).
 
 ## Development
 
 ```bash
 npm install
-npm run lint     # eslint
-npm test         # vitest: unit (node) + browser (chromium)
-npm run build    # vite library build to dist/
+npm run lint        # eslint
+npm run typecheck   # tsc
+npm test            # vitest: unit (node) + browser (real Chromium)
+npm run build       # library build to dist/ + THIRD-PARTY-LICENSES.txt
+npm run build:python  # assembles the Python package
 ```
 
-Try the modeler locally:
+PyPI publishing is done by the CI on every `vX.Y.Z` tag (semantic
+versioning). The repository is a "trusted publisher" of the PyPI
+project, environment `pypi`.
 
-```bash
-npx vite        # then open http://localhost:5173/demo/
-```
+## Origin
 
-To regenerate the relationship tables export:
-
-```bash
-npx vite-node scripts/export-relationship-tables.mjs
-```
+This repository incorporates and continues
+[archimate-js](https://github.com/archimodel/archimate-js) by
+**Vincent Boulet** (MIT license, version 0.0.4, last upstream commit in
+November 2024). See [NOTICE](./NOTICE) for the exact imported commit.
+The dependencies were raised to their current versions (diagram-js 12 →
+15, moddle 5 → 8…), and the component contract, toolbox, property
+grid, web component and tests were added.
 
 ## License
 
-MIT — see [LICENSE](./LICENSE). Original archimate-js code
-Copyright (c) 2022 Vincent Boulet, also MIT; attribution kept in
-[NOTICE](./NOTICE). The bundled ArchiMate symbol font is licensed under the
-SIL Open Font License 1.1 (see `vendor/archimate-font/LICENSE`).
+**MIT** — see [LICENSE](./LICENSE).
+
+`urban-archimate.js` bundles code from 25 third-party projects, all
+under permissive licenses (MIT, ISC, BSD-3-Clause, Apache-2.0): their
+full notices are in [THIRD-PARTY-LICENSES.txt](./THIRD-PARTY-LICENSES.txt),
+shipped with the package. The summary of every license, and what it
+requires, is in [docs/licenses.md](./docs/licenses.md).
+
+ArchiMate® is a registered trademark of The Open Group.

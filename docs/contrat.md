@@ -1,5 +1,7 @@
 # Contrat du composant urban-archimate
 
+> English version: [contract.md](./contract.md)
+
 Le composant fournit le diagramme et la transformation du document
 YAML. **Il ne touche jamais au disque** : l'hôte (Ossie-studio ou la
 page de démonstration) lit et écrit les fichiers et reste **la seule
@@ -67,9 +69,10 @@ chaque entrée nomme l'élément en cause. Contrôles à la lecture :
 
 ```ts
 interface Delegates {
-  toolbox?(context: { pointDeVue?, vueId? }): ToolGroup[] | Promise<ToolGroup[]>;
+  toolbox?(context: { pointDeVue?, vueId?, elements?, elementsVue? }): ToolGroup[] | Promise<ToolGroup[]>;
   drop?(cle: string): DropResult | Promise<DropResult>;
   allowedRelations?(cleSource, cleCible): AllowedRelationType[] | Promise<AllowedRelationType[]>;
+  connect?(cleSource, cleCible): ConnectResult | null | Promise<ConnectResult | null>;
 }
 ```
 
@@ -85,9 +88,46 @@ interface Delegates {
   autorisés (chacun avec son type ArchiMate et le schéma qui pilote la
   grille de propriétés). S'il n'en rend aucun, la liaison est refusée
   avec un message nommant les deux objets.
+- **`connect`** (facultatif) : prend tout le geste de liaison en
+  charge à la place d'`allowedRelations` ; voir « Création de relation
+  déléguée à l'hôte » plus bas.
 
 Le composant n'invente jamais ce qu'un délégué aurait dû répondre : un
 délégué absent désactive l'interaction correspondante.
+
+## L'élément `<urban-archimate>`
+
+L'élément personnalisé porte le même contrat que la façade
+`UrbanArchimateEditor`. Ses styles sont isolés (shadow DOM).
+
+| Attribut | Propriété | Effet |
+|---|---|---|
+| `read-only` | `readOnly` | lecture seule : aucune modification, aucun événement de modification |
+| `no-properties` | `noProperties` | masque la grille de propriétés intégrée (l'hôte branche la sienne) |
+| `toolbox-accordeon` | `toolboxAccordeon` | boîte à outils en accordéon (voir plus bas) |
+
+| Méthode | Rôle |
+|---|---|
+| `delegates` (propriété) | les fonctions fournies par l'hôte |
+| `loadModel(modele)` | charge un modèle hydraté (objet ou texte YAML) ; rend les avertissements |
+| `save()` | rend `{ modele, graphique, nouvellesRelations }` |
+| `updateObject(objet)` | met à jour un objet déjà chargé, sans rechargement |
+| `refreshToolbox()` | redemande la boîte à outils immédiatement |
+| `exportExchange()` | rend l'export Open Group (XSD 3.1) en XML |
+| `setCurrentVue(vueId)` | affiche une autre vue du modèle |
+| `editor` (propriété) | la façade `UrbanArchimateEditor` sous-jacente |
+
+| Événement | Quand | `detail` |
+|---|---|---|
+| `changed` | à chaque modification | — |
+| `selection` | à chaque changement de sélection | voir « Autres » |
+| `vue-changed` | quand la vue affichée change | `{ vueId }` |
+| `import-done` | à la fin d'un chargement | `{ warnings }` |
+
+Le module Python sert l'élément et ses fichiers au chemin choisi :
+`urban-archimate.js`, les types TypeScript (`types/`), le JSON Schema,
+et les licences (`LICENSE`, `NOTICE`, `THIRD-PARTY-LICENSES.txt` ;
+voir [licences.md](./licences.md)).
 
 ## Sortie — l'enregistrement
 
