@@ -20,7 +20,9 @@
     "index.js",
     "assets",
     "dist",
-    "lib"
+    "lib",
+    "NOTICE",
+    "THIRD-PARTY-LICENSES.txt"
   ],
   "sideEffects": [
     "*.css",
@@ -31,7 +33,7 @@
     "lint": "eslint .",
     "test": "vitest run",
     "test:watch": "vitest",
-    "build": "vite build",
+    "build": "vite build && node scripts/third-party-licenses.mjs",
     "all": "npm run lint && npm run typecheck && npm test && npm run build",
     "typecheck": "tsc --noEmit",
     "build:python": "node scripts/build-python-package.mjs",
