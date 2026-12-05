@@ -162,6 +162,8 @@ package. The same methods exist on the `UrbanArchimateEditor` facade.
 | `svg` | `view` | `1.1` | one view | the drawing of the view, standalone SVG |
 | `png` | `view` | `1.2` | one view | the same drawing, rasterised |
 | `archimate-exchange` | `model` | `3.1` | the model | what `exportExchange()` returns |
+| `mermaid` | `flowchart` | `11` (default), `10` | one view | styled Mermaid flowchart |
+| `plantuml` | `archimate` | `1.2023+` | one view | PlantUML, standard ArchiMate library |
 
 Options: `margin` (px, default 20, from 0 to 200) and `background`
 (CSS color or `transparent`, default `#ffffff`) for `svg` and `png`;
@@ -193,9 +195,33 @@ Options: `margin` (px, default 20, from 0 to 200) and `background`
   first font of the stack that the page provides (readable,
   same-origin stylesheets). Otherwise the text is rendered with the
   fallback family and the `EXPORT_FONT_FALLBACK` warning says so.
+- **Mermaid and PlantUML**: what is exported is what the view shows
+  (its nodes and connections), not the whole model; positions are not
+  carried over (Mermaid and PlantUML lay out themselves). Mermaid:
+  `flowchart LR`, one node per element (name, ArchiMate type as a
+  subtitle), one class (`classDef`) per layer, one arrow per
+  connection named by the relationship type, dotted for access,
+  influence, association, realization and specialization; Mermaid 11
+  gives one shape per kind (`@{ shape: … }`), Mermaid 10 the classic
+  shapes. PlantUML: `!include <archimate/Archimate>`, one macro per
+  type (`Technology_Service`, `Technology_Node`…), `Rel_<Type>` named
+  by the relationship, directed access (`Rel_Access_r`, `_w`, `_rw`),
+  junction `Junction_And` / `Junction_Or` (one-space label), a type
+  without a macro exported as a generic `Grouping` (counted
+  `generic`). In both: a frame — or a grouping with children —
+  contains its children (`subgraph`, `Grouping … { … }`); other nested
+  elements are exported next to their parent; a note is not exported
+  and is counted; a node or connection that does not resolve is
+  skipped and counted. In PlantUML, a double quote in a label becomes
+  an apostrophe and a line break `\n`. This behavior follows the
+  description of the export Ossie-studio made server side (Ossie
+  tickets db06b8e6 and 410c205e); its reference files could not be
+  read again for this version, so a difference in detail remains
+  possible.
 - **Counts**: `counts.exported` by category — `element`, `relation`,
   `lien` (line between a note and an element), `note`, `cadre`
-  (frame); for `archimate-exchange`: `element`, `relation`, `vue`. An
+  (frame) (and `generic` in PlantUML); for `archimate-exchange`:
+  `element`, `relation`, `vue`. An
   empty view returns a valid file with the `EXPORT_EMPTY` warning.
 - **File name**: slug of the model name, suffixed with the slug of the
   view when the model has several views (`boutique-cooperation.svg`).

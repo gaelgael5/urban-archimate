@@ -158,6 +158,8 @@ paquet. Les mêmes méthodes existent sur la façade
 | `svg` | `view` | `1.1` | une vue | le dessin de la vue, SVG autonome |
 | `png` | `view` | `1.2` | une vue | le même dessin, rastérisé |
 | `archimate-exchange` | `model` | `3.1` | le modèle | ce que rend `exportExchange()` |
+| `mermaid` | `flowchart` | `11` (défaut), `10` | une vue | organigramme Mermaid stylé |
+| `plantuml` | `archimate` | `1.2023+` | une vue | PlantUML, bibliothèque ArchiMate standard |
 
 Options : `margin` (px, défaut 20, de 0 à 200) et `background`
 (couleur CSS ou `transparent`, défaut `#ffffff`) pour `svg` et `png` ;
@@ -191,9 +193,33 @@ Options : `margin` (px, défaut 20, de 0 à 200) et `background`
   (feuilles de style lisibles, même origine). Sinon le texte est rendu
   avec la famille de repli et l'avertissement `EXPORT_FONT_FALLBACK`
   le dit.
+- **Mermaid et PlantUML** : ce qui est exporté est ce que montre la
+  vue (ses nœuds et connexions), pas tout le modèle ; les positions ne
+  sont pas reprises (Mermaid et PlantUML placent eux-mêmes). Mermaid :
+  `flowchart LR`, un nœud par élément (nom, type ArchiMate en
+  sous-titre), une classe (`classDef`) par couche, une flèche par
+  connexion nommée par le type de relation, pointillée pour accès,
+  influence, association, réalisation et spécialisation ; Mermaid 11
+  donne une forme par genre (`@{ shape: … }`), Mermaid 10 les formes
+  classiques. PlantUML : `!include <archimate/Archimate>`, une macro
+  par type (`Technology_Service`, `Technology_Node`…), `Rel_<Type>`
+  nommée par la relation, accès orienté (`Rel_Access_r`, `_w`, `_rw`),
+  jonction `Junction_And` / `Junction_Or` (libellé d'une espace),
+  type sans macro exporté comme `Grouping` générique (compté
+  `generic`). Dans les deux : un cadre — ou un regroupement qui a des
+  enfants — contient ses enfants (`subgraph`, `Grouping … { … }`) ;
+  les autres éléments imbriqués sont exportés à côté de leur parent ;
+  une note n'est pas exportée et est comptée ; un nœud ou une
+  connexion qui ne se résout pas est sauté et compté. Dans PlantUML,
+  un guillemet d'un libellé devient une apostrophe et un retour à la
+  ligne `\n`. Ce comportement suit la description de l'export que
+  faisait Ossie-studio côté serveur (tickets Ossie db06b8e6 et
+  410c205e) ; ses fichiers de référence n'ont pas pu être relus pour
+  cette version, un écart de détail reste donc possible.
 - **Compteurs** : `counts.exported` par catégorie — `element`,
   `relation`, `lien` (trait entre une note et un élément), `note`,
-  `cadre` ; pour `archimate-exchange` : `element`, `relation`, `vue`.
+  `cadre` (et `generic` en PlantUML) ; pour `archimate-exchange` :
+  `element`, `relation`, `vue`.
   Une vue vide rend un fichier valide avec l'avertissement
   `EXPORT_EMPTY`.
 - **Nom de fichier** : slug du nom du modèle, suffixé du slug de la vue

@@ -68,6 +68,31 @@ const CAPABILITIES: ExportCapabilities = {
       versions: [ { id: '3.1', label: 'Model Exchange File 3.1' } ],
       scope: 'document',
       options: []
+    },
+    {
+      id: 'mermaid',
+      label: 'Mermaid',
+      mediaType: 'text/plain',
+      extension: 'mmd',
+      output: 'text',
+      genres: [ { id: 'flowchart', label: 'Organigramme (flowchart)' } ],
+      versions: [
+        { id: '11', label: 'Mermaid 11' },
+        { id: '10', label: 'Mermaid 10' }
+      ],
+      scope: 'view',
+      options: []
+    },
+    {
+      id: 'plantuml',
+      label: 'PlantUML',
+      mediaType: 'text/plain',
+      extension: 'puml',
+      output: 'text',
+      genres: [ { id: 'archimate', label: 'ArchiMate (bibliothèque standard)' } ],
+      versions: [ { id: '1.2023+', label: 'PlantUML 1.2023 et suivants' } ],
+      scope: 'view',
+      options: []
     }
   ]
 };

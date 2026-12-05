@@ -3,7 +3,7 @@
 > Version française : [licences.md](./licences.md)
 
 A summary of the licenses of urban-archimate and of everything it
-uses, up to date for version 0.2.5. It is an informative summary, not
+uses, up to date for version 0.3.0. It is an informative summary, not
 legal advice: when in doubt, the license texts prevail (`LICENSE`,
 `NOTICE` and `THIRD-PARTY-LICENSES.txt`).
 
@@ -137,13 +137,18 @@ in the PyPI package.
 | `eslint`, `@eslint/js`, `typescript-eslint`, `globals` | MIT | lint |
 | `@types/js-yaml` | MIT | types |
 | `react`, `react-dom` | MIT | integration test in a React host |
+| `mermaid`, `mermaid10` (Mermaid 11 and 10) | MIT | tests: render the Mermaid exports with the real Mermaid |
 | `@fontsource/ibm-plex-sans`, `@fontsource/ibm-plex-mono` | OFL-1.1 | fonts of the demonstration site |
 
-The full installed tree has 185 packages: 142 MIT, 18 Apache-2.0,
-7 ISC, 6 BSD-2-Clause, 3 BSD-3-Clause, 3 OFL-1.1, 3 MPL-2.0,
-2 BlueOak-1.0.0, 1 PSF-2.0. The only copyleft one is `lightningcss`
-(MPL-2.0), an internal Vite tool used during the build. Its code is
-not bundled: it imposes nothing on the shipped package.
+The full installed tree has 339 packages: 250 MIT, 40 ISC,
+20 Apache-2.0, 10 BSD-3-Clause, 6 BSD-2-Clause, 3 OFL-1.1, 3 MPL-2.0,
+2 BlueOak-1.0.0, 1 PSF-2.0, 1 Unlicense, 1 "MPL-2.0 or Apache-2.0"
+(`dompurify`), 1 EPL-2.0 (`elkjs`), and `khroma`, with no license
+field but under MIT according to its license file. The weak copyleft
+licenses are all in tools: `lightningcss` (MPL-2.0, an internal Vite
+tool during the build), `elkjs` (EPL-2.0) and `dompurify` (MPL-2.0 or
+Apache-2.0, at your choice), pulled by Mermaid for the tests. None of
+this code is bundled: it imposes nothing on the shipped package.
 
 ### CI
 

@@ -14,6 +14,7 @@ import { ExportError } from './errors.ts';
 import { embeddedFontFaces, rasterize, withFontFaces } from './png.ts';
 import { resolveRequest, slug } from './request.ts';
 import { serializeDiagramSvg } from './svg.ts';
+import { exportMermaid, exportPlantUml } from './text.ts';
 import { withRenderTwin, type TwinFactory } from './twin.ts';
 
 import type { ExportRequest, ExportResult, ExportWarning } from './types.ts';
@@ -91,7 +92,7 @@ export async function exportDiagram(
       };
     }
 
-    // 'view' scope: svg, png
+    // 'view' scope: svg, png, mermaid, plantuml
     const vues = model.vues || [];
     const vueId = resolved.view ?? context.currentVueId ?? (vues[ 0 ] && vues[ 0 ].id);
     const vue = vues.find((candidate) => candidate.id === vueId);
@@ -99,6 +100,33 @@ export async function exportDiagram(
     if (resolved.view !== undefined && !vue) {
       throw new ExportError('EXPORT_VIEW_UNKNOWN', `vue inconnue : ${ resolved.view }`,
         { requested: resolved.view, accepted: vues.map((candidate) => candidate.id) });
+    }
+
+    // text formats: from the live model, no drawing involved
+    if (format.id === 'mermaid' || format.id === 'plantuml') {
+      const text = vue
+        ? (format.id === 'mermaid'
+          ? exportMermaid(model, vue, resolved.version)
+          : exportPlantUml(model, vue))
+        : null;
+
+      const warnings = text ? [ ...text.warnings ] : [];
+      const exported = text ? Object.values(text.counts.exported).reduce((a, b) => a + b, 0) : 0;
+
+      if (!exported) {
+        warnings.unshift(empty());
+      }
+
+      return {
+        ...base,
+        filename: fileName(model, format.extension, vue),
+        content: text ? text.content
+          : (format.id === 'mermaid' ? 'flowchart LR\n' : '@startuml\n@enduml\n'),
+        view: vue ? viewLabel(vue) : undefined,
+        views: vues.map(viewLabel),
+        counts: text ? text.counts : { exported: {}, skipped: {} },
+        warnings
+      };
     }
 
     const margin = resolved.options.margin as number;

@@ -3,7 +3,7 @@
 > English version: [licenses.md](./licenses.md)
 
 Synthèse des licences d'urban-archimate et de tout ce qu'il utilise,
-à jour pour la version 0.2.5. C'est une synthèse informative, pas un
+à jour pour la version 0.3.0. C'est une synthèse informative, pas un
 avis juridique : en cas de doute, le texte des licences fait foi
 (fichiers `LICENSE`, `NOTICE` et `THIRD-PARTY-LICENSES.txt`).
 
@@ -136,13 +136,19 @@ n'est pas dans le paquet PyPI.
 | `eslint`, `@eslint/js`, `typescript-eslint`, `globals` | MIT | lint |
 | `@types/js-yaml` | MIT | types |
 | `react`, `react-dom` | MIT | test d'intégration dans un hôte React |
+| `mermaid`, `mermaid10` (Mermaid 11 et 10) | MIT | tests : rendre les exports Mermaid avec le vrai Mermaid |
 | `@fontsource/ibm-plex-sans`, `@fontsource/ibm-plex-mono` | OFL-1.1 | polices du site de démonstration |
 
-L'arbre complet installé compte 185 paquets : 142 MIT, 18 Apache-2.0,
-7 ISC, 6 BSD-2-Clause, 3 BSD-3-Clause, 3 OFL-1.1, 3 MPL-2.0,
-2 BlueOak-1.0.0, 1 PSF-2.0. Le seul copyleft est `lightningcss`
-(MPL-2.0), un outil interne de Vite qui sert pendant la construction.
-Son code n'est pas embarqué : il n'impose rien au paquet livré.
+L'arbre complet installé compte 339 paquets : 250 MIT, 40 ISC,
+20 Apache-2.0, 10 BSD-3-Clause, 6 BSD-2-Clause, 3 OFL-1.1, 3 MPL-2.0,
+2 BlueOak-1.0.0, 1 PSF-2.0, 1 Unlicense, 1 « MPL-2.0 ou Apache-2.0 »
+(`dompurify`), 1 EPL-2.0 (`elkjs`), et `khroma`, sans champ de licence
+mais sous MIT d'après son fichier de licence. Les licences à
+réciprocité faible sont toutes dans des outils : `lightningcss`
+(MPL-2.0, outil interne de Vite pendant la construction), `elkjs`
+(EPL-2.0) et `dompurify` (au choix MPL-2.0 ou Apache-2.0), tirés par
+Mermaid pour les tests. Aucun de ces codes n'est embarqué : ils
+n'imposent rien au paquet livré.
 
 ### La CI
 

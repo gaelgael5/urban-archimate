@@ -55,14 +55,14 @@ async function rejection(promise) {
 
 describe('getExportCapabilities() (standard urban-* §1.1)', () => {
 
-  it('trois formats, version du paquet ; même réponse avant, après le chargement et hors page', async () => {
+  it('cinq formats, version du paquet ; même réponse avant, après le chargement et hors page', async () => {
     const detached = document.createElement('urban-archimate');
     const before = await detached.getExportCapabilities();
 
     expect(before.standard).toBe('1');
     expect(before.component).toEqual({ name: 'urban-archimate', version: packageJson.version });
     expect(before.formats.map((format) => format.id))
-      .toEqual([ 'svg', 'png', 'archimate-exchange' ]);
+      .toEqual([ 'svg', 'png', 'archimate-exchange', 'mermaid', 'plantuml' ]);
 
     const element = await loaded();
     expect(await element.getExportCapabilities()).toEqual(before);
@@ -150,7 +150,7 @@ describe('exportDiagram() : échange ArchiMate et erreurs (standard urban-* §1.
     const format = await rejection(element.exportDiagram({ format: 'visio' }));
     expect(format.name).toBe('ExportError');
     expect(format.code).toBe('EXPORT_FORMAT_UNKNOWN');
-    expect(format.detail.accepted).toEqual([ 'svg', 'png', 'archimate-exchange' ]);
+    expect(format.detail.accepted).toEqual([ 'svg', 'png', 'archimate-exchange', 'mermaid', 'plantuml' ]);
 
     expect((await rejection(element.exportDiagram(
       { format: 'archimate-exchange', version: '3.0' }))).code).toBe('EXPORT_VERSION_UNKNOWN');
