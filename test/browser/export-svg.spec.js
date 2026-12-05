@@ -51,6 +51,20 @@ function parse(svg) {
   return doc;
 }
 
+/**
+ * The text drawn in an SVG, lines joined by a space: a label wraps
+ * into several <tspan> depending on the font metrics of the machine
+ * (the CI fallback font is wider than the local one).
+ */
+function drawnText(svg) {
+  const lines = Array.from(parse(svg).querySelectorAll('text')).flatMap((text) => {
+    const spans = text.querySelectorAll('tspan');
+    return spans.length ? Array.from(spans, (span) => span.textContent) : [ text.textContent ];
+  });
+
+  return lines.join(' ').replace(/\s+/g, ' ');
+}
+
 describe('saveSVG() et export svg (bug fda46e4d, standard urban-* §5)', () => {
 
   it('saveSVG() rend le dessin de la vue courante, pas un SVG vide', async () => {
@@ -64,9 +78,10 @@ describe('saveSVG() et export svg (bug fda46e4d, standard urban-* §5)', () => {
     expect(Number(root.getAttribute('height'))).toBeGreaterThan(100);
 
     // the drawing of view 2: its two objects, not the four of view 1
-    expect(svg).toContain('Commande');
-    expect(svg).toContain('API Catalogue');
-    expect(svg).not.toContain('Boutique en ligne');
+    const text = drawnText(svg);
+    expect(text).toContain('Commande');
+    expect(text).toContain('API Catalogue');
+    expect(text).not.toContain('Boutique');
   });
 
   it('SVG autonome : XML strict, ids valides, aucune var(--), aucun artefact, aucun lien externe', async () => {
