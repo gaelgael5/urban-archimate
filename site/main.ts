@@ -25,7 +25,7 @@ const editeur = document.getElementById('editeur') as UrbanArchimateElement;
 const choixModele = document.getElementById('choix-modele') as HTMLSelectElement;
 const lectureSeule = document.getElementById('lecture-seule') as HTMLInputElement;
 const boutonEnregistrer = document.getElementById('bouton-enregistrer')!;
-const boutonExport = document.getElementById('bouton-export')!;
+const exports = document.getElementById('exports')!;
 const sorties = document.getElementById('sorties')!;
 const sortieModele = document.getElementById('sortie-modele')!;
 const sortieGraphique = document.getElementById('sortie-graphique')!;
@@ -78,20 +78,39 @@ boutonEnregistrer.addEventListener('click', () => {
   }
 });
 
-boutonExport.addEventListener('click', () => {
-  try {
-    const xml = editeur.exportExchange();
-    const blob = new Blob([ xml ], { type: 'application/xml' });
-    const url = URL.createObjectURL(blob);
+// un bouton par format annoncé par le composant (standard d'export
+// urban-*) : la page ne connaît aucun format en dur
+editeur.getExportCapabilities().then((capacites) => {
+  for (const format of capacites.formats) {
+    const bouton = document.createElement('button');
+    bouton.className = 'btn';
+    bouton.type = 'button';
+    bouton.textContent = format.label.replace(/\s*\(.*\)$/, '');
+    bouton.title = `${ format.label } — .${ format.extension }`;
+    bouton.dataset.format = format.id;
 
-    const link = document.createElement('a');
-    link.href = url;
-    link.download = 'modele-archimate.xml';
-    link.click();
+    bouton.addEventListener('click', async () => {
+      try {
+        const resultat = await editeur.exportDiagram({ format: format.id });
+        const blob = new Blob([ resultat.content as BlobPart ], { type: resultat.mediaType });
+        const url = URL.createObjectURL(blob);
 
-    URL.revokeObjectURL(url);
-  } catch (error) {
-    afficherErreur(error as Error);
+        const link = document.createElement('a');
+        link.href = url;
+        link.download = resultat.filename;
+        link.click();
+
+        URL.revokeObjectURL(url);
+
+        for (const avertissement of resultat.warnings) {
+          console.info(`export ${ format.id } : ${ avertissement.code } — ${ avertissement.message }`);
+        }
+      } catch (error) {
+        afficherErreur(error as Error);
+      }
+    });
+
+    exports.appendChild(bouton);
   }
 });
 

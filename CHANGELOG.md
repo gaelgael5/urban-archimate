@@ -3,6 +3,52 @@
 Versionnage sémantique. Le paquet est publié sur PyPI
 (`pip install urban-archimate==x.y.z`) à chaque étiquette `vx.y.z`.
 
+## 0.3.0 — 5 décembre 2026
+
+- **Exports faits par le composant (standard urban-*).** Deux
+  méthodes sur l'élément et sur la façade : `getExportCapabilities()`
+  dit ce que le composant sait exporter, `exportDiagram(requete)`
+  produit le fichier. Cinq formats : `svg` et `png` d'une vue,
+  `mermaid` (flowchart, versions 11 et 10) et `plantuml` (bibliothèque
+  ArchiMate) d'une vue, `archimate-exchange` du modèle. L'export marche
+  sur un composant visible, masqué, hors écran ou jamais mis dans la
+  page, pour n'importe quelle vue, depuis l'état vivant du dessin, sans
+  changer la vue affichée et sans aucun événement ; deux appels
+  identiques rendent les mêmes octets. Erreurs `ExportError` avec un
+  code ; types `Export*` exportés par le paquet ; le paquet Python
+  publie `static/export-capabilities.json`. La page de démonstration a
+  un bouton par format.
+- **Correctif : `saveSVG()` rendait un SVG vide** (0 × 0) : il lisait
+  le calque `base` de diagram-js, vide depuis que chaque vue a son
+  propre calque. Il rend désormais le format `svg` de la vue affichée :
+  SVG autonome, cadré sur le dessin, sans artefact d'interaction,
+  identifiants XML valides.
+- **Élément jamais attaché** : `loadModel` marche hors de la page (le
+  modèle est vérifié et gardé, dessiné à l'attachement). Correctif au
+  passage : un élément retiré puis remis dans la page recrée son
+  éditeur avec le dernier modèle chargé.
+- **Notices de licence livrées avec le code.** Les versions 0.1.0 à
+  0.2.4 ont été publiées sans aucune notice : la wheel ne contenait ni
+  `LICENSE`, ni `NOTICE`, et `urban-archimate.js`, qui embarque le
+  code de 25 projets tiers (MIT, ISC, BSD-3-Clause, Apache-2.0), n'en
+  gardait aucune trace. Désormais :
+  - `THIRD-PARTY-LICENSES.txt` (texte complet de chaque licence et de
+    chaque NOTICE) est généré à chaque construction à partir de ce qui
+    est réellement embarqué, et la CI vérifie qu'il est à jour ;
+  - `urban-archimate.js` commence par une bannière de licence qui
+    renvoie à ce fichier ;
+  - la wheel déclare `LICENSE`, `NOTICE` et `THIRD-PARTY-LICENSES.txt`
+    (métadonnées `License-File`) et `mount()` les sert à côté du JS ;
+  - le site de démonstration publie ces notices et la licence des
+    polices IBM Plex, avec un lien en pied de page.
+- **Documentation en anglais et en français** : `README.md` (anglais)
+  et `README.fr.md`, contrat du composant en anglais
+  (`docs/contract.md`) à côté de la version française
+  (`docs/contrat.md`), et synthèse des licences du composant et de
+  tout ce qu'il utilise (`docs/licenses.md`, `docs/licences.md`). Le
+  contrat décrit maintenant l'élément `<urban-archimate>` (attributs,
+  méthodes, événements) et le délégué `connect`.
+
 ## 0.2.4 — 1er décembre 2026
 
 - **Étiquettes des liens : empilement par la hauteur réelle.** Les

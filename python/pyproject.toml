@@ -8,6 +8,8 @@ dynamic = [ "version" ]
 description = "ArchiMate diagram editor web component (<urban-archimate>), served from FastAPI / Starlette"
 readme = "README.md"
 license = "MIT"
+# copied here by scripts/build-python-package.mjs before the build
+license-files = [ "LICENSE", "NOTICE", "THIRD-PARTY-LICENSES.txt" ]
 requires-python = ">=3.10"
 authors = [ { name = "urban-archimate contributors" } ]
 keywords = [ "archimate", "diagram", "web-component", "fastapi", "starlette" ]
@@ -26,4 +28,7 @@ packages = [ "urban_archimate" ]
 artifacts = [ "urban_archimate/static/**" ]
 
 [tool.hatch.build.targets.sdist]
-include = [ "urban_archimate/**", "README.md" ]
+include = [
+  "urban_archimate/**", "README.md",
+  "LICENSE", "NOTICE", "THIRD-PARTY-LICENSES.txt"
+]

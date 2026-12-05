@@ -12,9 +12,6 @@
  *   (CustomEvent, payload in `detail`).
  */
 
-import diagramCss from 'diagram-js/assets/diagram-js.css?inline';
-import uiCss from '../../assets/urban-archimate-ui.css?inline';
-
 import type {
   CartographyObject,
   Delegates,
@@ -23,31 +20,16 @@ import type {
 } from '../contract/types.ts';
 
 import { UrbanArchimateEditor } from '../editor/UrbanArchimateEditor.ts';
+import { COMPONENT_STYLES } from './styles.ts';
 
-const COMPONENT_CSS = `
-:host {
-  display: block;
-  width: 100%;
-  height: 100%;
-  font-family: var(--ua-police, system-ui, sans-serif);
-}
+import { loadHydratedModel } from '../model/load.ts';
+import { applyRules } from '../rules/engine.ts';
 
-.ua-racine {
-  width: 100%;
-  height: 100%;
-}
-
-/* minimal context pad glyphs (no embedded icon catalogue) */
-.ua-pad-relier::before {
-  content: '→';
-  font-weight: 700;
-}
-
-.ua-pad-retirer::before {
-  content: '✕';
-  font-weight: 700;
-}
-`;
+import type {
+  ExportCapabilities,
+  ExportRequest,
+  ExportResult
+} from '../export/types.ts';
 
 export class UrbanArchimateElement extends HTMLElement {
 
@@ -56,26 +38,39 @@ export class UrbanArchimateElement extends HTMLElement {
   }
 
   private _editor: UrbanArchimateEditor | null = null;
-  private _root: HTMLElement | null = null;
+  private _root: HTMLElement;
   private _delegates: Delegates = {};
   private _lastInput: string | HydratedModel | null = null;
 
-  connectedCallback(): void {
-    if (this.shadowRoot) {
-      return;
-    }
+  constructor() {
+    super();
 
+    // the shadow DOM exists from the start: an element that was never
+    // attached can still load a model and export it (export standard)
     const shadow = this.attachShadow({ mode: 'open' });
 
     const style = document.createElement('style');
-    style.textContent = [ diagramCss, uiCss, COMPONENT_CSS ].join('\n');
+    style.textContent = COMPONENT_STYLES;
     shadow.appendChild(style);
 
     this._root = document.createElement('div');
     this._root.className = 'ua-racine';
     shadow.appendChild(this._root);
+  }
 
+  connectedCallback(): void {
+    if (this._editor) {
+      return;
+    }
+
+    // first attachment, or back in the page after a removal: the
+    // editor is (re)created and the last model loaded into it
     this._createEditor();
+
+    if (this._lastInput) {
+      this._editor!.load(this._lastInput).catch((error) =>
+        this._dispatch('error', { message: String(error.message || error) }));
+    }
   }
 
   disconnectedCallback(): void {
@@ -161,15 +156,28 @@ export class UrbanArchimateElement extends HTMLElement {
     return this._editor;
   }
 
-  /** Loads a hydrated model (YAML text or object). */
+  /**
+   * Loads a hydrated model (YAML text or object). On an element not
+   * in the page, the model is checked and kept: it is drawn when the
+   * element is attached, and it can be exported meanwhile.
+   */
   async loadModel(input: string | HydratedModel): Promise<{ warnings: unknown[] }> {
     if (!this._editor) {
-      throw new Error('composant non attaché au document');
+      const { model, warnings } = loadHydratedModel(input);
+
+      // the rules must apply too: same refusals as an attached load
+      applyRules(model);
+
+      this._lastInput = input;
+
+      return { warnings };
     }
+
+    const result = await this._editor.load(input);
 
     this._lastInput = input;
 
-    return this._editor.load(input);
+    return result;
   }
 
   /** The model without data, the graphics file, the new relations. */
@@ -210,6 +218,28 @@ export class UrbanArchimateElement extends HTMLElement {
     }
 
     return this._editor.exportExchange();
+  }
+
+  /**
+   * What the component can export (urban-* export standard): static,
+   * available before any load and on an element never attached.
+   */
+  getExportCapabilities(): Promise<ExportCapabilities> {
+    return UrbanArchimateEditor.getExportCapabilities();
+  }
+
+  /**
+   * Produces an export of the loaded model (urban-* export standard).
+   * Works whether the element is visible, hidden, off screen or was
+   * never put in the page, for any view, without changing the view
+   * shown and without any event.
+   */
+  exportDiagram(request: ExportRequest): Promise<ExportResult> {
+    if (this._editor) {
+      return this._editor.exportDiagram(request);
+    }
+
+    return UrbanArchimateEditor.exportModel(this._lastInput, request, this);
   }
 
   async setCurrentVue(vueId: string): Promise<void> {

@@ -318,6 +318,28 @@
         grid-template-columns: 1fr;
       }
     }
+
+    .exports {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+    }
+
+    .exports-libelle {
+      color: var(--muted);
+      font-family: var(--mono);
+      font-size: 12px;
+    }
+
+    .site-footer {
+      padding: 16px 24px 24px;
+      color: var(--muted);
+      font-size: 12px;
+    }
+
+    .site-footer a {
+      color: inherit;
+    }
   </style>
 </head>
 <body>
@@ -351,7 +373,9 @@
           Lecture seule
         </label>
 
-        <button class="btn" id="bouton-export" type="button">Export Open Group</button>
+        <span class="exports" id="exports" role="group" aria-label="Exporter la vue ou le modèle">
+          <span class="exports-libelle">exporter</span>
+        </span>
         <button class="btn btn-primary" id="bouton-enregistrer" type="button">Afficher le modèle enregistré</button>
       </div>
     </div>
@@ -375,6 +399,12 @@
       </section>
     </div>
   </main>
+
+  <footer class="site-footer">
+    urban-archimate — licence MIT ·
+    <a href="./THIRD-PARTY-LICENSES.txt">licences tierces / third-party licenses</a> ·
+    ArchiMate® est une marque déposée de The Open Group.
+  </footer>
 
   <script type="module" src="./main.ts"></script>
 </body>

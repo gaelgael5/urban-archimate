@@ -18,7 +18,8 @@ const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..');
 const run = (command) =>
   execSync(command, { cwd: ROOT, stdio: 'inherit' });
 
-run('npx vite build');
+// `npm run build` = vite build + THIRD-PARTY-LICENSES.txt
+run('npm run build');
 run('npx tsc -p tsconfig.build.json');
 
 const staticDir = join(ROOT, 'python/urban_archimate/static');
@@ -42,6 +43,20 @@ cpSync(join(ROOT, 'dist/types/src'), join(staticDir, 'types'), { recursive: true
 cpSync(
   join(ROOT, 'schema/hydrated-model.schema.json'),
   join(staticDir, 'hydrated-model.schema.json'));
+
+// export capabilities (urban-* export standard): a server announces
+// the formats without a browser
+cpSync(
+  join(ROOT, 'schema/export-capabilities.json'),
+  join(staticDir, 'export-capabilities.json'));
+
+// license texts travel with the code they cover: served next to the
+// JS (a host can expose them), and declared as the wheel's license
+// files (python/ root, see license-files in pyproject.toml)
+for (const file of [ 'LICENSE', 'NOTICE', 'THIRD-PARTY-LICENSES.txt' ]) {
+  cpSync(join(ROOT, file), join(staticDir, file));
+  cpSync(join(ROOT, file), join(ROOT, 'python', file));
+}
 
 // align the Python version on package.json
 const version = JSON.parse(

@@ -41,6 +41,14 @@ import { loadHydratedModel } from '../model/load.ts';
 import { applyRules } from '../rules/engine.ts';
 import { exportExchange } from '../exchange/export.ts';
 
+import { exportCapabilities } from '../export/capabilities.ts';
+import { exportDiagram as runExport } from '../export/export.ts';
+import type {
+  ExportCapabilities,
+  ExportRequest,
+  ExportResult
+} from '../export/types.ts';
+
 import {
   deriveModel,
   deriveViews,
@@ -350,6 +358,21 @@ export class UrbanArchimateEditor {
       });
 
     this._buildZoomBar();
+
+    // saveSVG() of the diagram is the `svg` export of the current view:
+    // one serializer, so the two can never draw differently (the
+    // inherited version read the empty 'base' layer)
+    const inheritedSaveSvg = this._viewer.saveSVG.bind(this._viewer);
+
+    this._viewer.saveSVG = async (svgOptions?: unknown) => {
+      if (!this._hydrated) {
+        return inheritedSaveSvg(svgOptions);
+      }
+
+      const result = await this.exportDiagram({ format: 'svg' });
+
+      return { svg: result.content as string };
+    };
 
     if (!this._readOnly) {
       // the connect gesture asks the host which relations are allowed
@@ -1440,6 +1463,92 @@ export class UrbanArchimateEditor {
     return exportExchange(this._hydrated);
   }
 
+  /** What the component can export (urban-* export standard). */
+  getExportCapabilities(): Promise<ExportCapabilities> {
+    return UrbanArchimateEditor.getExportCapabilities();
+  }
+
+  /** Same, without any editor: static, before any load. */
+  static getExportCapabilities(): Promise<ExportCapabilities> {
+    return Promise.resolve(exportCapabilities());
+  }
+
+  /**
+   * Produces an export of the loaded model (urban-* export standard):
+   * any view, from the live state of the drawing, without changing
+   * the view, the selection or the zoom, and without any event.
+   */
+  exportDiagram(request: ExportRequest): Promise<ExportResult> {
+    return runExport({
+      model: this._hydrated ? this._liveModel() : null,
+      currentVueId: this._currentVue ? this._currentVue.id : null,
+      tokenSource: this._canvasHost,
+      createEditor: renderTwinEditor,
+      exchange: () => this.exportExchange()
+    }, request);
+  }
+
+  /**
+   * Export of a hydrated model without any editor (an element loaded
+   * but never attached to the page). `tokenSource` gives the theme
+   * tokens when it is in a document.
+   */
+  static exportModel(
+      input: string | HydratedModel | null,
+      request: ExportRequest,
+      tokenSource: Element | null = null
+  ): Promise<ExportResult> {
+    let model: HydratedModel | null = null;
+
+    try {
+      model = input ? loadHydratedModel(input).model : null;
+    } catch {
+      model = null;
+    }
+
+    return runExport({
+      model,
+      currentVueId: null,
+      tokenSource,
+      createEditor: renderTwinEditor,
+      exchange: () => exportExchange(model!)
+    }, request);
+  }
+
+  /**
+   * The live state of the model as a hydrated model: the saved form
+   * (views, retained keys, graphics) over the loaded documents, plus
+   * the relationships drawn in this session.
+   */
+  private _liveModel(): HydratedModel {
+    const hydrated = this._hydrated!;
+    const saved = this.save();
+    const kept = new Set(saved.modele.documents || []);
+
+    const model: HydratedModel = {
+      ...hydrated,
+      graphique: { ...hydrated.graphique, data: saved.graphique },
+      documents: [
+        ...(hydrated.documents || []).filter((doc) => kept.has(doc.chemin)),
+        ...saved.nouvellesRelations.map((relation) => ({
+          chemin: `nouvelles-relations/${ relation.cle }.yaml`,
+          data: relation
+        }))
+      ],
+      vues: saved.modele.vues
+    };
+
+    if (saved.modele.elements) {
+      model.elements = saved.modele.elements;
+    }
+
+    if (saved.modele.relationships) {
+      model.relationships = saved.modele.relationships;
+    }
+
+    return model;
+  }
+
   on(event: string, listener: Listener): void {
     if (!this._listeners.has(event)) {
       this._listeners.set(event, new Set());
@@ -1545,3 +1654,8 @@ function notationTokens(element: HTMLElement): Record<string, string> {
   return palette;
 }
 
+
+/** The read-only editor of the export render twin (src/export/twin.ts). */
+function renderTwinEditor(container: HTMLElement): UrbanArchimateEditor {
+  return new UrbanArchimateEditor({ container, readOnly: true, propertyPanel: false });
+}

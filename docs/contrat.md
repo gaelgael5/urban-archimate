@@ -1,5 +1,7 @@
 # Contrat du composant urban-archimate
 
+> English version: [contract.md](./contract.md)
+
 Le composant fournit le diagramme et la transformation du document
 YAML. **Il ne touche jamais au disque** : l'hôte (Ossie-studio ou la
 page de démonstration) lit et écrit les fichiers et reste **la seule
@@ -67,9 +69,10 @@ chaque entrée nomme l'élément en cause. Contrôles à la lecture :
 
 ```ts
 interface Delegates {
-  toolbox?(context: { pointDeVue?, vueId? }): ToolGroup[] | Promise<ToolGroup[]>;
+  toolbox?(context: { pointDeVue?, vueId?, elements?, elementsVue? }): ToolGroup[] | Promise<ToolGroup[]>;
   drop?(cle: string): DropResult | Promise<DropResult>;
   allowedRelations?(cleSource, cleCible): AllowedRelationType[] | Promise<AllowedRelationType[]>;
+  connect?(cleSource, cleCible): ConnectResult | null | Promise<ConnectResult | null>;
 }
 ```
 
@@ -85,9 +88,151 @@ interface Delegates {
   autorisés (chacun avec son type ArchiMate et le schéma qui pilote la
   grille de propriétés). S'il n'en rend aucun, la liaison est refusée
   avec un message nommant les deux objets.
+- **`connect`** (facultatif) : prend tout le geste de liaison en
+  charge à la place d'`allowedRelations` ; voir « Création de relation
+  déléguée à l'hôte » plus bas.
 
 Le composant n'invente jamais ce qu'un délégué aurait dû répondre : un
 délégué absent désactive l'interaction correspondante.
+
+## L'élément `<urban-archimate>`
+
+L'élément personnalisé porte le même contrat que la façade
+`UrbanArchimateEditor`. Ses styles sont isolés (shadow DOM).
+
+| Attribut | Propriété | Effet |
+|---|---|---|
+| `read-only` | `readOnly` | lecture seule : aucune modification, aucun événement de modification |
+| `no-properties` | `noProperties` | masque la grille de propriétés intégrée (l'hôte branche la sienne) |
+| `toolbox-accordeon` | `toolboxAccordeon` | boîte à outils en accordéon (voir plus bas) |
+
+| Méthode | Rôle |
+|---|---|
+| `delegates` (propriété) | les fonctions fournies par l'hôte |
+| `loadModel(modele)` | charge un modèle hydraté (objet ou texte YAML) ; rend les avertissements |
+| `save()` | rend `{ modele, graphique, nouvellesRelations }` |
+| `updateObject(objet)` | met à jour un objet déjà chargé, sans rechargement |
+| `refreshToolbox()` | redemande la boîte à outils immédiatement |
+| `exportExchange()` | rend l'export Open Group (XSD 3.1) en XML |
+| `getExportCapabilities()` | les formats d'export du composant (voir « Exports ») |
+| `exportDiagram(requete)` | produit un export (voir « Exports ») |
+| `setCurrentVue(vueId)` | affiche une autre vue du modèle |
+| `editor` (propriété) | la façade `UrbanArchimateEditor` sous-jacente |
+
+Un élément **jamais mis dans la page** peut charger un modèle :
+`loadModel` le vérifie (mêmes refus) et le garde ; il est dessiné dès
+que l'élément est attaché, et il s'exporte entre-temps. Un élément
+retiré puis remis dans la page recrée son éditeur avec le dernier
+modèle chargé.
+
+| Événement | Quand | `detail` |
+|---|---|---|
+| `changed` | à chaque modification | — |
+| `selection` | à chaque changement de sélection | voir « Autres » |
+| `vue-changed` | quand la vue affichée change | `{ vueId }` |
+| `import-done` | à la fin d'un chargement | `{ warnings }` |
+
+Le module Python sert l'élément et ses fichiers au chemin choisi :
+`urban-archimate.js`, les types TypeScript (`types/`), le JSON Schema,
+et les licences (`LICENSE`, `NOTICE`, `THIRD-PARTY-LICENSES.txt` ;
+voir [licences.md](./licences.md)).
+
+## Exports (standard urban-*)
+
+Le composant fait lui-même ses exports, selon le standard « Export des
+composants web urban-* » version 1 (docflow `globals`) : une méthode
+dit ce qu'il sait faire, une autre produit le fichier. Un hôte s'en
+sert sans rien savoir des entrailles du composant.
+
+```ts
+getExportCapabilities(): Promise<ExportCapabilities>
+exportDiagram(requete: ExportRequest): Promise<ExportResult>
+```
+
+Les types `Export*` et la classe `ExportError` sont exportés par le
+paquet. Les mêmes méthodes existent sur la façade
+`UrbanArchimateEditor`.
+
+| `format` | Genre | Version | Portée | Contenu |
+|---|---|---|---|---|
+| `svg` | `view` | `1.1` | une vue | le dessin de la vue, SVG autonome |
+| `png` | `view` | `1.2` | une vue | le même dessin, rastérisé |
+| `archimate-exchange` | `model` | `3.1` | le modèle | ce que rend `exportExchange()` |
+| `mermaid` | `flowchart` | `11` (défaut), `10` | une vue | organigramme Mermaid stylé |
+| `plantuml` | `archimate` | `1.2023+` | une vue | PlantUML, bibliothèque ArchiMate standard |
+
+Options : `margin` (px, défaut 20, de 0 à 200) et `background`
+(couleur CSS ou `transparent`, défaut `#ffffff`) pour `svg` et `png` ;
+`scale` (densité, défaut 2, de 1 à 4) pour `png`.
+
+- **Capacités statiques** : la réponse ne dépend ni du modèle ni de
+  l'écran ; elle est disponible avant tout chargement, sur un élément
+  jamais attaché. Le paquet Python publie la même description dans
+  `static/export-capabilities.json` (servi par `mount()`).
+- **Indépendant de l'affichage** : composant visible, masqué
+  (`visibility: hidden`, `display: none`), hors écran, de taille nulle
+  ou jamais mis dans la page — même fichier. Le cadrage se calcule
+  depuis la géométrie du modèle, jamais depuis le dessin affiché.
+- **Toute vue** : `view` désigne la vue à exporter (absente : la vue
+  affichée). La vue affichée ne change pas.
+- **Aucun effet de bord** : ni le modèle, ni la sélection, ni la vue,
+  ni le zoom ne changent, et aucun événement n'est émis. Deux appels
+  identiques rendent le même contenu, au même octet près.
+- **État vivant** : l'export montre le dessin tel qu'il est, y compris
+  ce qui n'est pas encore enregistré (objets posés, déplacés,
+  relations tracées).
+- **SVG autonome** : styles en ligne (aucune `var(--…)`), aucun lien
+  externe, aucun artefact d'interaction, identifiants XML valides,
+  marqueurs des relations dans le fichier. La police du diagramme
+  n'est pas embarquée dans le SVG : la pile de polices se termine par
+  une famille générique (`sans-serif`), utilisée là où la police
+  manque.
+- **PNG** : rastérisation du SVG dans un `<canvas>` hors page. Pour
+  que le texte garde sa police, le composant embarque, le temps de la
+  rastérisation, la première police de la pile que la page fournit
+  (feuilles de style lisibles, même origine). Sinon le texte est rendu
+  avec la famille de repli et l'avertissement `EXPORT_FONT_FALLBACK`
+  le dit.
+- **Mermaid et PlantUML** : ce qui est exporté est ce que montre la
+  vue (ses nœuds et connexions), pas tout le modèle ; les positions ne
+  sont pas reprises (Mermaid et PlantUML placent eux-mêmes). Mermaid :
+  `flowchart LR`, un nœud par élément (nom, type ArchiMate en
+  sous-titre), une classe (`classDef`) par couche, une flèche par
+  connexion nommée par le type de relation, pointillée pour accès,
+  influence, association, réalisation et spécialisation ; Mermaid 11
+  donne une forme par genre (`@{ shape: … }`), Mermaid 10 les formes
+  classiques. PlantUML : `!include <archimate/Archimate>`, une macro
+  par type (`Technology_Service`, `Technology_Node`…), `Rel_<Type>`
+  nommée par la relation, accès orienté (`Rel_Access_r`, `_w`, `_rw`),
+  jonction `Junction_And` / `Junction_Or` (libellé d'une espace),
+  type sans macro exporté comme `Grouping` générique (compté
+  `generic`). Dans les deux : un cadre — ou un regroupement qui a des
+  enfants — contient ses enfants (`subgraph`, `Grouping … { … }`) ;
+  les autres éléments imbriqués sont exportés à côté de leur parent ;
+  une note n'est pas exportée et est comptée ; un nœud ou une
+  connexion qui ne se résout pas est sauté et compté. Dans PlantUML,
+  un guillemet d'un libellé devient une apostrophe et un retour à la
+  ligne `\n`. Ce comportement suit la description de l'export que
+  faisait Ossie-studio côté serveur (tickets Ossie db06b8e6 et
+  410c205e) ; ses fichiers de référence n'ont pas pu être relus pour
+  cette version, un écart de détail reste donc possible.
+- **Compteurs** : `counts.exported` par catégorie — `element`,
+  `relation`, `lien` (trait entre une note et un élément), `note`,
+  `cadre` (et `generic` en PlantUML) ; pour `archimate-exchange` :
+  `element`, `relation`, `vue`.
+  Une vue vide rend un fichier valide avec l'avertissement
+  `EXPORT_EMPTY`.
+- **Nom de fichier** : slug du nom du modèle, suffixé du slug de la vue
+  quand le modèle a plusieurs vues (`boutique-cooperation.svg`).
+- **Erreurs** : la promesse est rejetée avec une `ExportError` dont
+  `code` vaut `EXPORT_FORMAT_UNKNOWN`, `EXPORT_GENRE_UNKNOWN`,
+  `EXPORT_VERSION_UNKNOWN`, `EXPORT_OPTION_INVALID`,
+  `EXPORT_VIEW_UNKNOWN`, `EXPORT_NO_DOCUMENT` (aucun modèle chargé) ou
+  `EXPORT_FAILED`. Une valeur inconnue est refusée, jamais remplacée
+  par le défaut.
+- **Méthodes existantes** : `exportExchange()` reste ; `saveSVG()` du
+  diagramme (`editor.getDiagram().saveSVG()`) rend le format `svg` de
+  la vue affichée — le même dessin.
 
 ## Sortie — l'enregistrement
 
