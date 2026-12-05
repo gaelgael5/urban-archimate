@@ -30,8 +30,11 @@ de ces objets. Il ne touche jamais au disque : c'est l'hôte qui lit et
   pour que l'hôte branche la sienne).
 - **Plusieurs vues** par modèle, avec des onglets ; **étiquettes des
   relations** configurables (valeurs, couleurs, fond, marges, largeur).
-- **Export au format d'échange Open Group** (XSD 3.1), lecture seule,
-  thème par variables CSS (`--ua-*`).
+- **Exports faits par le composant** (standard d'export urban-*) : SVG
+  et PNG d'une vue, Mermaid et PlantUML d'une vue, format d'échange
+  Open Group (XSD 3.1) du modèle — même quand le composant est masqué
+  ou n'a jamais été mis dans la page.
+- Lecture seule, thème par variables CSS (`--ua-*`).
 
 ## Installation et utilisation
 
@@ -40,7 +43,7 @@ embarque le JS construit, les types TypeScript du contrat, le JSON
 Schema du modèle hydraté et les notices de licence.
 
 ```bash
-pip install urban-archimate==0.2.5
+pip install urban-archimate==0.3.0
 ```
 
 ```python

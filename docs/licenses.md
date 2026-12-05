@@ -192,4 +192,4 @@ Python module already serves them at the same place as the JS
 Versions **0.1.0 to 0.2.4** were published on PyPI without these
 notices: the wheel held no `LICENSE`, no `NOTICE` and no third-party
 texts, and the bundle kept no trace of them. This is fixed from
-**0.2.5** on: using at least that version is recommended.
+**0.3.0** on: using at least that version is recommended.

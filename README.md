@@ -29,8 +29,11 @@ files.
   plugs in its own).
 - **Several views** per model, with tabs; configurable **labels on
   relationships** (values, colors, background, margins, width).
-- **Open Group exchange format** export (XSD 3.1), read-only mode,
-  theme through CSS variables (`--ua-*`).
+- **Exports done by the component** (urban-* export standard): SVG and
+  PNG of a view, Mermaid and PlantUML of a view, Open Group exchange
+  format (XSD 3.1) of the model — even when the component is hidden or
+  was never put in the page.
+- Read-only mode, theme through CSS variables (`--ua-*`).
 
 ## Install and use
 
@@ -39,7 +42,7 @@ ships the built JS, the TypeScript types of the contract, the JSON
 Schema of the hydrated model and the license notices.
 
 ```bash
-pip install urban-archimate==0.2.5
+pip install urban-archimate==0.3.0
 ```
 
 ```python

@@ -193,5 +193,5 @@ Python les sert déjà au même endroit que le JS
 Les versions **0.1.0 à 0.2.4** ont été publiées sur PyPI sans ces
 notices : la wheel ne contenait ni `LICENSE`, ni `NOTICE`, ni les
 textes tiers, et le bundle n'en gardait aucune trace. C'est corrigé à
-partir de la **0.2.5** : il est recommandé d'utiliser au moins cette
+partir de la **0.3.0** : il est recommandé d'utiliser au moins cette
 version.
