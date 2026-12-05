@@ -114,8 +114,16 @@ L'élément personnalisé porte le même contrat que la façade
 | `updateObject(objet)` | met à jour un objet déjà chargé, sans rechargement |
 | `refreshToolbox()` | redemande la boîte à outils immédiatement |
 | `exportExchange()` | rend l'export Open Group (XSD 3.1) en XML |
+| `getExportCapabilities()` | les formats d'export du composant (voir « Exports ») |
+| `exportDiagram(requete)` | produit un export (voir « Exports ») |
 | `setCurrentVue(vueId)` | affiche une autre vue du modèle |
 | `editor` (propriété) | la façade `UrbanArchimateEditor` sous-jacente |
+
+Un élément **jamais mis dans la page** peut charger un modèle :
+`loadModel` le vérifie (mêmes refus) et le garde ; il est dessiné dès
+que l'élément est attaché, et il s'exporte entre-temps. Un élément
+retiré puis remis dans la page recrée son éditeur avec le dernier
+modèle chargé.
 
 | Événement | Quand | `detail` |
 |---|---|---|
@@ -128,6 +136,77 @@ Le module Python sert l'élément et ses fichiers au chemin choisi :
 `urban-archimate.js`, les types TypeScript (`types/`), le JSON Schema,
 et les licences (`LICENSE`, `NOTICE`, `THIRD-PARTY-LICENSES.txt` ;
 voir [licences.md](./licences.md)).
+
+## Exports (standard urban-*)
+
+Le composant fait lui-même ses exports, selon le standard « Export des
+composants web urban-* » version 1 (docflow `globals`) : une méthode
+dit ce qu'il sait faire, une autre produit le fichier. Un hôte s'en
+sert sans rien savoir des entrailles du composant.
+
+```ts
+getExportCapabilities(): Promise<ExportCapabilities>
+exportDiagram(requete: ExportRequest): Promise<ExportResult>
+```
+
+Les types `Export*` et la classe `ExportError` sont exportés par le
+paquet. Les mêmes méthodes existent sur la façade
+`UrbanArchimateEditor`.
+
+| `format` | Genre | Version | Portée | Contenu |
+|---|---|---|---|---|
+| `svg` | `view` | `1.1` | une vue | le dessin de la vue, SVG autonome |
+| `png` | `view` | `1.2` | une vue | le même dessin, rastérisé |
+| `archimate-exchange` | `model` | `3.1` | le modèle | ce que rend `exportExchange()` |
+
+Options : `margin` (px, défaut 20, de 0 à 200) et `background`
+(couleur CSS ou `transparent`, défaut `#ffffff`) pour `svg` et `png` ;
+`scale` (densité, défaut 2, de 1 à 4) pour `png`.
+
+- **Capacités statiques** : la réponse ne dépend ni du modèle ni de
+  l'écran ; elle est disponible avant tout chargement, sur un élément
+  jamais attaché. Le paquet Python publie la même description dans
+  `static/export-capabilities.json` (servi par `mount()`).
+- **Indépendant de l'affichage** : composant visible, masqué
+  (`visibility: hidden`, `display: none`), hors écran, de taille nulle
+  ou jamais mis dans la page — même fichier. Le cadrage se calcule
+  depuis la géométrie du modèle, jamais depuis le dessin affiché.
+- **Toute vue** : `view` désigne la vue à exporter (absente : la vue
+  affichée). La vue affichée ne change pas.
+- **Aucun effet de bord** : ni le modèle, ni la sélection, ni la vue,
+  ni le zoom ne changent, et aucun événement n'est émis. Deux appels
+  identiques rendent le même contenu, au même octet près.
+- **État vivant** : l'export montre le dessin tel qu'il est, y compris
+  ce qui n'est pas encore enregistré (objets posés, déplacés,
+  relations tracées).
+- **SVG autonome** : styles en ligne (aucune `var(--…)`), aucun lien
+  externe, aucun artefact d'interaction, identifiants XML valides,
+  marqueurs des relations dans le fichier. La police du diagramme
+  n'est pas embarquée dans le SVG : la pile de polices se termine par
+  une famille générique (`sans-serif`), utilisée là où la police
+  manque.
+- **PNG** : rastérisation du SVG dans un `<canvas>` hors page. Pour
+  que le texte garde sa police, le composant embarque, le temps de la
+  rastérisation, la première police de la pile que la page fournit
+  (feuilles de style lisibles, même origine). Sinon le texte est rendu
+  avec la famille de repli et l'avertissement `EXPORT_FONT_FALLBACK`
+  le dit.
+- **Compteurs** : `counts.exported` par catégorie — `element`,
+  `relation`, `lien` (trait entre une note et un élément), `note`,
+  `cadre` ; pour `archimate-exchange` : `element`, `relation`, `vue`.
+  Une vue vide rend un fichier valide avec l'avertissement
+  `EXPORT_EMPTY`.
+- **Nom de fichier** : slug du nom du modèle, suffixé du slug de la vue
+  quand le modèle a plusieurs vues (`boutique-cooperation.svg`).
+- **Erreurs** : la promesse est rejetée avec une `ExportError` dont
+  `code` vaut `EXPORT_FORMAT_UNKNOWN`, `EXPORT_GENRE_UNKNOWN`,
+  `EXPORT_VERSION_UNKNOWN`, `EXPORT_OPTION_INVALID`,
+  `EXPORT_VIEW_UNKNOWN`, `EXPORT_NO_DOCUMENT` (aucun modèle chargé) ou
+  `EXPORT_FAILED`. Une valeur inconnue est refusée, jamais remplacée
+  par le défaut.
+- **Méthodes existantes** : `exportExchange()` reste ; `saveSVG()` du
+  diagramme (`editor.getDiagram().saveSVG()`) rend le format `svg` de
+  la vue affichée — le même dessin.
 
 ## Sortie — l'enregistrement
 

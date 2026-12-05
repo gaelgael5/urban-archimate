@@ -45,5 +45,30 @@ def test_license_notices_travel_with_the_component():
         assert client.get(f"/api/archimate/{fichier}").status_code == 200
 
 
+def test_export_capabilities_are_announced_without_a_browser():
+    """Standard d'export urban-* : le paquet publie ses capacités dans
+    static/export-capabilities.json, à la version du paquet."""
+    import json
+    from pathlib import Path
+
+    fichier = Path(urban_archimate.STATIC_DIR) / "export-capabilities.json"
+    capacites = json.loads(fichier.read_text(encoding="utf-8"))
+
+    assert capacites["standard"] == "1"
+    assert capacites["component"] == {
+        "name": "urban-archimate",
+        "version": urban_archimate.__version__,
+    }
+    assert [f["id"] for f in capacites["formats"]][:3] == [
+        "svg", "png", "archimate-exchange"
+    ]
+
+    app = Starlette()
+    urban_archimate.mount(app, "/api/archimate")
+    servi = TestClient(app).get("/api/archimate/export-capabilities.json")
+    assert servi.status_code == 200
+    assert servi.json() == capacites
+
+
 def test_version_is_pinnable():
     assert urban_archimate.__version__

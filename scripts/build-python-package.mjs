@@ -44,6 +44,12 @@ cpSync(
   join(ROOT, 'schema/hydrated-model.schema.json'),
   join(staticDir, 'hydrated-model.schema.json'));
 
+// export capabilities (urban-* export standard): a server announces
+// the formats without a browser
+cpSync(
+  join(ROOT, 'schema/export-capabilities.json'),
+  join(staticDir, 'export-capabilities.json'));
+
 // license texts travel with the code they cover: served next to the
 // JS (a host can expose them), and declared as the wheel's license
 // files (python/ root, see license-files in pyproject.toml)
