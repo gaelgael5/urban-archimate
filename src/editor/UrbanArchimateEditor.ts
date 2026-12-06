@@ -41,6 +41,8 @@ import { loadHydratedModel } from '../model/load.ts';
 import { applyRules } from '../rules/engine.ts';
 import { exportExchange } from '../exchange/export.ts';
 
+import { drawingBounds } from './drawing-bounds.ts';
+
 import { exportCapabilities } from '../export/capabilities.ts';
 import { exportDiagram as runExport } from '../export/export.ts';
 import type {
@@ -111,6 +113,27 @@ export interface EditorOptions {
   toolboxAccordeon?: boolean;
 }
 
+/** Options of `fit()`: margin and zoom bounds of the framing. */
+export interface FitOptions {
+
+  /** Margin around the drawing, in screen pixels (default 40). */
+  padding?: number;
+
+  /**
+   * Smallest zoom (default 0.6): below it the labels are no longer
+   * readable; a larger drawing is centered and overflows the screen.
+   */
+  minZoom?: number;
+
+  /**
+   * Largest zoom (default 1): a small drawing keeps its natural size
+   * instead of being blown up.
+   */
+  maxZoom?: number;
+}
+
+const FIT_DEFAULTS: Required<FitOptions> = { padding: 40, minZoom: 0.6, maxZoom: 1 };
+
 type Listener = (payload: unknown) => void;
 
 /**
@@ -146,6 +169,7 @@ export class UrbanArchimateEditor {
   private _toolboxTimer: ReturnType<typeof setTimeout> | null = null;
   private _toolboxSignature = '';
   private _placing = false;
+  private _pendingFit: Required<FitOptions> | null = null;
 
   constructor(options: EditorOptions) {
     this._readOnly = !!options.readOnly;
@@ -391,6 +415,12 @@ export class UrbanArchimateEditor {
     if (typeof ResizeObserver !== 'undefined') {
       this._resizeObserver = new ResizeObserver(() => {
         this._viewer.get('canvas').resized();
+
+        // a fit() asked while the component had no size (hidden tab,
+        // display: none) applies as soon as it is shown
+        if (this._pendingFit) {
+          this.fit(this._pendingFit);
+        }
       });
       this._resizeObserver.observe(this._canvasHost);
     }
@@ -1176,8 +1206,7 @@ export class UrbanArchimateEditor {
 
     bouton('+', 'Zoom avant',
       () => canvas.zoom(clamp(canvas.zoom() * 1.25), 'auto'));
-    bouton('⤢', 'Ajuster la vue à la fenêtre',
-      () => canvas.zoom('fit-viewport'));
+    bouton('⤢', 'Centrer le diagramme à un zoom lisible', () => this.fit());
 
     this._viewer.get('eventBus').on('canvas.viewbox.changed', (event: any) => {
       const scale = (event.viewbox && event.viewbox.scale) || canvas.zoom();
@@ -1461,6 +1490,74 @@ export class UrbanArchimateEditor {
     }
 
     return exportExchange(this._hydrated);
+  }
+
+  /**
+   * Centers the drawing of the current view on the screen and sets the
+   * zoom so that it can be read: the largest zoom at which the whole
+   * drawing fits with a margin, within [minZoom, maxZoom] — a small
+   * drawing keeps its natural size, a large one stays readable and
+   * overflows around its center. The framing comes from the model
+   * geometry, not from the displayed drawing.
+   *
+   * Returns the zoom applied, or null when nothing was framed: no
+   * model loaded, or a component without size (hidden) — the framing
+   * then applies as soon as the component is shown. No change event.
+   */
+  fit(options: FitOptions = {}): number | null {
+    const settings = { ...FIT_DEFAULTS, ...options };
+    const { padding, minZoom, maxZoom } = settings;
+
+    if (![ padding, minZoom, maxZoom ].every(Number.isFinite) ||
+        padding < 0 || minZoom <= 0 || maxZoom < minZoom) {
+      throw new Error(
+        'fit : padding ≥ 0 et 0 < minZoom ≤ maxZoom attendus');
+    }
+
+    if (!this._hydrated) {
+      return null;
+    }
+
+    const canvas = this._viewer.get('canvas');
+    const container: HTMLElement = canvas.getContainer();
+    const width = container.clientWidth;
+    const height = container.clientHeight;
+
+    if (!width || !height) {
+      this._pendingFit = settings;
+      return null;
+    }
+
+    this._pendingFit = null;
+    canvas.resized();
+
+    const bounds = drawingBounds(this._viewer);
+
+    if (!bounds) {
+      canvas.viewbox({ x: 0, y: 0, width, height });
+      return 1;
+    }
+
+    // room left once the margin is taken (the margin gives way on a
+    // component smaller than twice the padding)
+    const roomWidth = width > 2 * padding ? width - 2 * padding : width;
+    const roomHeight = height > 2 * padding ? height - 2 * padding : height;
+
+    const zoom = Math.min(maxZoom, Math.max(minZoom,
+      Math.min(roomWidth / Math.max(bounds.width, 1),
+        roomHeight / Math.max(bounds.height, 1))));
+
+    const viewWidth = width / zoom;
+    const viewHeight = height / zoom;
+
+    canvas.viewbox({
+      x: bounds.x + bounds.width / 2 - viewWidth / 2,
+      y: bounds.y + bounds.height / 2 - viewHeight / 2,
+      width: viewWidth,
+      height: viewHeight
+    });
+
+    return zoom;
   }
 
   /** What the component can export (urban-* export standard). */

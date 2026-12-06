@@ -46,7 +46,8 @@ async function charger(): Promise<void> {
   const hydrated = hydrate(choixModele.value);
   await editeur.loadModel(hydrated);
 
-  editeur.editor?.getDiagram().get('canvas').zoom('fit-viewport');
+  // centré, à un zoom lisible
+  editeur.fit();
 }
 
 function montrerEnregistrement(): void {

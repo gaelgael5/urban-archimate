@@ -19,7 +19,7 @@ import type {
   SaveResult
 } from '../contract/types.ts';
 
-import { UrbanArchimateEditor } from '../editor/UrbanArchimateEditor.ts';
+import { UrbanArchimateEditor, type FitOptions } from '../editor/UrbanArchimateEditor.ts';
 import { COMPONENT_STYLES } from './styles.ts';
 
 import { loadHydratedModel } from '../model/load.ts';
@@ -218,6 +218,16 @@ export class UrbanArchimateElement extends HTMLElement {
     }
 
     return this._editor.exportExchange();
+  }
+
+  /**
+   * Centers the diagram on the screen at a readable zoom (see
+   * `UrbanArchimateEditor.fit`). Returns the zoom applied, or null
+   * when nothing was framed (no model, element not in the page, or
+   * hidden — then it applies as soon as the element is shown).
+   */
+  fit(options?: FitOptions): number | null {
+    return this._editor ? this._editor.fit(options) : null;
   }
 
   /**

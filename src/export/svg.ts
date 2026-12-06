@@ -16,6 +16,8 @@
  *   renaming makes the output valid XML and byte-stable.
  */
 
+import { boundsOf, viewElementsOf } from '../editor/drawing-bounds.ts';
+
 const SVG_NS = 'http://www.w3.org/2000/svg';
 
 /** Elements that draw (their own style matters, not only inherited). */
@@ -117,57 +119,6 @@ function categoryOf(element: any): string | null {
   }
 
   return 'element';
-}
-
-function rootOf(element: any): any {
-  let current = element;
-
-  while (current && current.parent) {
-    current = current.parent;
-  }
-
-  return current;
-}
-
-/**
- * Frame of the drawing from the model geometry: shapes and labels by
- * their bounds, connections by their waypoints. Null when empty.
- */
-function geometryFrame(elements: any[]) {
-  let minX = Infinity, minY = Infinity, maxX = -Infinity, maxY = -Infinity;
-
-  const take = (x: number, y: number) => {
-    if (!Number.isFinite(x) || !Number.isFinite(y)) {
-      return;
-    }
-
-    minX = Math.min(minX, x);
-    minY = Math.min(minY, y);
-    maxX = Math.max(maxX, x);
-    maxY = Math.max(maxY, y);
-  };
-
-  for (const element of elements) {
-    if (element.hidden) {
-      continue;
-    }
-
-    if (element.waypoints) {
-      for (const point of element.waypoints) {
-        take(point.x, point.y);
-      }
-    } else if (element.width || element.height) {
-      take(element.x, element.y);
-      take(element.x + element.width, element.y + element.height);
-    }
-  }
-
-  return minX === Infinity ? null : {
-    x: Math.floor(minX),
-    y: Math.floor(minY),
-    width: Math.ceil(maxX) - Math.floor(minX),
-    height: Math.ceil(maxY) - Math.floor(minY)
-  };
 }
 
 /** `rgba(r, g, b, a)` → `{ color: 'rgb(r, g, b)', alpha }`. */
@@ -419,11 +370,7 @@ export function serializeDiagramSvg(
   const background = options.background ?? '#ffffff';
 
   const canvas = viewer.get('canvas');
-  const registry = viewer.get('elementRegistry');
-  const root = canvas.getRootElement();
-
-  const elements = registry.filter((element: any) =>
-    element !== root && !element.hidden && rootOf(element) === root);
+  const elements = viewElementsOf(viewer);
 
   const counts: ExportCounts = { exported: {}, skipped: {} };
 
@@ -436,7 +383,7 @@ export function serializeDiagramSvg(
   }
 
   const empty = !elements.some((element: any) => categoryOf(element));
-  const frame = geometryFrame(elements) || { x: 0, y: 0, width: 0, height: 0 };
+  const frame = boundsOf(elements) || { x: 0, y: 0, width: 0, height: 0 };
 
   const x = frame.x - margin;
   const y = frame.y - margin;
