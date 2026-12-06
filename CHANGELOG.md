@@ -3,6 +3,19 @@
 Versionnage sémantique. Le paquet est publié sur PyPI
 (`pip install urban-archimate==x.y.z`) à chaque étiquette `vx.y.z`.
 
+## 0.4.0 — 6 décembre 2026
+
+- **`fit()` : centrer le diagramme à un zoom lisible**, sur l'élément
+  et la façade. Le dessin de la vue affichée est centré sur l'écran,
+  au plus grand zoom auquel il tient en entier avec une marge, borné
+  entre 60 % (en dessous, les libellés ne se lisent plus : un grand
+  diagramme déborde alors autour de son centre) et 100 % (un petit
+  diagramme garde sa taille naturelle). Options `padding`, `minZoom`,
+  `maxZoom`. Le cadrage vient de la géométrie du modèle ; sur un
+  composant masqué, il s'applique dès qu'il est montré. Le bouton ⤢
+  de la barre de zoom fait désormais ce cadrage (il calait un petit
+  diagramme en haut à gauche et rendait un grand illisible).
+
 ## 0.3.0 — 5 décembre 2026
 
 - **Exports faits par le composant (standard urban-*).** Deux

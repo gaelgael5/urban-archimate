@@ -117,7 +117,24 @@ L'élément personnalisé porte le même contrat que la façade
 | `getExportCapabilities()` | les formats d'export du composant (voir « Exports ») |
 | `exportDiagram(requete)` | produit un export (voir « Exports ») |
 | `setCurrentVue(vueId)` | affiche une autre vue du modèle |
+| `fit(options?)` | centre le diagramme à un zoom lisible (voir ci-dessous) |
 | `editor` (propriété) | la façade `UrbanArchimateEditor` sous-jacente |
+
+**Cadrer : `fit(options?)`.** Centre le dessin de la vue affichée sur
+l'écran et règle le zoom pour qu'on puisse le lire : le plus grand
+zoom auquel tout le dessin tient avec une marge, borné entre
+`minZoom` et `maxZoom`. Un petit diagramme garde sa taille naturelle
+(il n'est pas agrandi) ; un grand reste lisible et déborde autour de
+son centre. Le cadrage se calcule depuis la géométrie du modèle, pas
+depuis le dessin affiché. Options : `padding` (marge en pixels
+d'écran, défaut 40), `minZoom` (défaut 0,6 : en dessous, les
+libellés ne se lisent plus), `maxZoom` (défaut 1). La méthode rend le
+zoom appliqué, ou `null` quand rien n'est cadré : aucun modèle, élément
+hors de la page, ou composant sans taille (masqué) — le cadrage
+s'applique alors dès qu'il est montré. Aucun événement de
+modification. Le bouton ⤢ de la barre de zoom fait le même cadrage.
+Des valeurs incohérentes (`padding` < 0, `minZoom` > `maxZoom`) lèvent
+une erreur.
 
 Un élément **jamais mis dans la page** peut charger un modèle :
 `loadModel` le vérifie (mêmes refus) et le garde ; il est dessiné dès

@@ -122,7 +122,23 @@ The custom element carries the same contract as the
 | `getExportCapabilities()` | the component's export formats (see "Exports") |
 | `exportDiagram(request)` | produces an export (see "Exports") |
 | `setCurrentVue(vueId)` | shows another view of the model |
+| `fit(options?)` | centers the diagram at a readable zoom (see below) |
 | `editor` (property) | the underlying `UrbanArchimateEditor` facade |
+
+**Framing: `fit(options?)`.** Centers the drawing of the displayed
+view on the screen and sets the zoom so that it can be read: the
+largest zoom at which the whole drawing fits with a margin, bounded by
+`minZoom` and `maxZoom`. A small diagram keeps its natural size (it is
+not blown up); a large one stays readable and overflows around its
+center. The framing is computed from the model geometry, not from the
+displayed drawing. Options: `padding` (margin in screen pixels,
+default 40), `minZoom` (default 0.6: below it, labels can no longer
+be read), `maxZoom` (default 1). The method returns the zoom applied,
+or `null` when nothing was framed: no model, element not in the page,
+or a component without size (hidden) — the framing then applies as
+soon as it is shown. No change event. The ⤢ button of the zoom bar
+does the same framing. Inconsistent values (`padding` < 0, `minZoom` >
+`maxZoom`) throw an error.
 
 An element **never put in the page** can load a model: `loadModel`
 checks it (same refusals) and keeps it; it is drawn as soon as the

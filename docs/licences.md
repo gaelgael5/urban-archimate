@@ -3,7 +3,7 @@
 > English version: [licenses.md](./licenses.md)
 
 Synthèse des licences d'urban-archimate et de tout ce qu'il utilise,
-à jour pour la version 0.3.0. C'est une synthèse informative, pas un
+à jour pour la version 0.4.0. C'est une synthèse informative, pas un
 avis juridique : en cas de doute, le texte des licences fait foi
 (fichiers `LICENSE`, `NOTICE` et `THIRD-PARTY-LICENSES.txt`).
 
