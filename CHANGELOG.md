@@ -3,6 +3,21 @@
 Versionnage sémantique. Le paquet est publié sur PyPI
 (`pip install urban-archimate==x.y.z`) à chaque étiquette `vx.y.z`.
 
+## 0.5.0 — 6 décembre 2026
+
+- **`search(texte)` et `select(cle)`**, sur l'élément et la façade :
+  de quoi brancher une boîte de recherche de l'hôte, sans rien changer
+  au diagramme. `search` cherche parmi les objets placés dans les vues
+  (éléments et relations) ceux dont le libellé — le nom dessiné, ou la
+  clé d'un objet sans nom — contient le texte, sans tenir compte de la
+  casse ni des accents ; il rend `[{ cle, libelle }]`, d'abord les
+  libellés qui commencent par le texte, puis l'ordre alphabétique.
+  `select` sélectionne toutes les places de l'objet dans la vue
+  affichée, ouvre au besoin la première vue qui le place, amène la
+  sélection dans l'écran sans changer le zoom et émet `selection`
+  comme un clic ; il rend `false` quand aucune vue ne place l'objet.
+  Type `ObjectMatch` exporté par le paquet.
+
 ## 0.4.0 — 6 décembre 2026
 
 - **`fit()` : centrer le diagramme à un zoom lisible**, sur l'élément

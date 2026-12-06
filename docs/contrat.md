@@ -118,6 +118,8 @@ L'élément personnalisé porte le même contrat que la façade
 | `exportDiagram(requete)` | produit un export (voir « Exports ») |
 | `setCurrentVue(vueId)` | affiche une autre vue du modèle |
 | `fit(options?)` | centre le diagramme à un zoom lisible (voir ci-dessous) |
+| `search(texte)` | cherche les objets du diagramme par leur nom ; rend `[{ cle, libelle }]` (voir ci-dessous) |
+| `select(cle)` | sélectionne un objet sur le diagramme ; rend une promesse de booléen (voir ci-dessous) |
 | `editor` (propriété) | la façade `UrbanArchimateEditor` sous-jacente |
 
 **Cadrer : `fit(options?)`.** Centre le dessin de la vue affichée sur
@@ -135,6 +137,34 @@ s'applique alors dès qu'il est montré. Aucun événement de
 modification. Le bouton ⤢ de la barre de zoom fait le même cadrage.
 Des valeurs incohérentes (`padding` < 0, `minZoom` > `maxZoom`) lèvent
 une erreur.
+
+**Chercher : `search(texte)`.** Cherche parmi les objets placés dans
+les vues du modèle — éléments et relations ; ni les notes, ni les
+cadres, ni les objets retenus mais placés nulle part. Un objet est
+trouvé quand son **libellé** contient le texte, sans tenir compte de
+la casse, des accents ni des espaces répétés. Le libellé est le nom
+que le diagramme dessine (après les règles de traduction), ou la clé
+d'un objet sans nom. La méthode rend un tableau `{ cle, libelle }`,
+un par objet même s'il est placé plusieurs fois : d'abord les libellés
+qui **commencent** par le texte, puis les autres, chaque groupe dans
+l'ordre alphabétique. Un texte vide liste tous les objets placés ;
+sans modèle, ou sur un élément jamais mis dans la page, le tableau est
+vide. La recherche suit l'état vivant (objets posés, renommés par
+`updateObject`, relations tracées). Elle ne change rien : ni vue, ni
+sélection, ni événement.
+
+**Sélectionner : `select(cle)`.** Sélectionne l'objet de cette clé,
+telle que `search` la rend : toutes ses places dans la vue affichée
+(un objet placé deux fois est sélectionné deux fois ; une relation
+l'est par sa connexion). Quand la vue affichée ne le place pas, la
+première vue du modèle qui le place est d'abord ouverte (événement
+`vue-changed`). Une sélection hors de l'écran y est amenée, sans
+changer le zoom. La méthode émet `selection`, comme un clic, et ne
+modifie ni le modèle ni le dessin (aucun `changed`, marche en lecture
+seule). Elle rend une promesse : `true` quand l'objet est sélectionné,
+`false` sans rien changer quand aucune vue ne le place, qu'aucun
+modèle n'est chargé ou que l'élément n'est pas dans la page. Un texte
+ou une clé qui n'est pas une chaîne lève une `TypeError`.
 
 Un élément **jamais mis dans la page** peut charger un modèle :
 `loadModel` le vérifie (mêmes refus) et le garde ; il est dessiné dès

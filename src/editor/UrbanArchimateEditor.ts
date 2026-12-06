@@ -31,6 +31,8 @@ import type {
   HydratedModel,
   ModelIssue,
   ModelView,
+  ObjectKey,
+  ObjectMatch,
   SaveResult,
   ToolGroup
 } from '../contract/types.ts';
@@ -41,7 +43,8 @@ import { loadHydratedModel } from '../model/load.ts';
 import { applyRules } from '../rules/engine.ts';
 import { exportExchange } from '../exchange/export.ts';
 
-import { drawingBounds } from './drawing-bounds.ts';
+import { drawingBounds, viewElementsOf } from './drawing-bounds.ts';
+import { placedObjects, searchObjects, type PlacedObject } from './object-search.ts';
 
 import { exportCapabilities } from '../export/capabilities.ts';
 import { exportDiagram as runExport } from '../export/export.ts';
@@ -1558,6 +1561,88 @@ export class UrbanArchimateEditor {
     });
 
     return zoom;
+  }
+
+  /**
+   * Searches the objects (elements and relationships) placed in the
+   * views of the model: those whose label — the name drawn on the
+   * diagram, or the key of an object without name — contains the
+   * text, case and accents ignored. Returns their key and label;
+   * labels that start with the text first, then the others, each
+   * group in alphabetical order. An empty text lists every placed
+   * object; no model loaded gives an empty list.
+   *
+   * Read-only: nothing changes on the diagram, no event.
+   */
+  search(texte: string): ObjectMatch[] {
+    if (typeof texte !== 'string') {
+      throw new TypeError('search : le texte cherché doit être une chaîne');
+    }
+
+    if (!this._hydrated || !this._built) {
+      return [];
+    }
+
+    return searchObjects(this._placedObjects().values(), texte);
+  }
+
+  /**
+   * Selects the object of the given key (as search() returns it):
+   * every placement of it in the displayed view. When the displayed
+   * view does not place it, the first view that does is opened first
+   * (`vue.changed`). The selection is scrolled into sight when it is
+   * out of the screen, zoom unchanged. Emits `selection`, like a
+   * click; the model and the drawing do not change.
+   *
+   * Resolves to false, changing nothing, when no model is loaded or no
+   * view places the object.
+   */
+  async select(cle: ObjectKey): Promise<boolean> {
+    if (typeof cle !== 'string') {
+      throw new TypeError('select : la clé de l\'objet doit être une chaîne');
+    }
+
+    if (!this._hydrated || !this._built) {
+      return false;
+    }
+
+    const placed = this._placedObjects().get(cle);
+
+    if (!placed) {
+      return false;
+    }
+
+    if (!this._currentVue || !placed.vueIds.includes(this._currentVue.id)) {
+      await this.setCurrentVue(placed.vueIds[ 0 ]);
+    }
+
+    // the shapes and connections that place the object (not their labels)
+    const placements = viewElementsOf(this._viewer).filter((element) =>
+      !element.labelTarget &&
+      element.businessObject &&
+      element.businessObject.hostKey === cle);
+
+    if (!placements.length) {
+      return false;
+    }
+
+    this._viewer.get('selection').select(placements);
+
+    // hidden component: no screen to scroll on
+    const canvas = this._viewer.get('canvas');
+    const container: HTMLElement = canvas.getContainer();
+
+    if (container.clientWidth && container.clientHeight) {
+      canvas.resized();
+      canvas.scrollToElement(placements);
+    }
+
+    return true;
+  }
+
+  /** The objects placed in the views of the live model, by key. */
+  private _placedObjects(): Map<ObjectKey, PlacedObject> {
+    return placedObjects(this._hydrated!.vues || [], this._built!.viewsByVueId);
   }
 
   /** What the component can export (urban-* export standard). */

@@ -123,6 +123,8 @@ The custom element carries the same contract as the
 | `exportDiagram(request)` | produces an export (see "Exports") |
 | `setCurrentVue(vueId)` | shows another view of the model |
 | `fit(options?)` | centers the diagram at a readable zoom (see below) |
+| `search(texte)` | searches the objects of the diagram by name; returns `[{ cle, libelle }]` (see below) |
+| `select(cle)` | selects an object on the diagram; returns a promise of a boolean (see below) |
 | `editor` (property) | the underlying `UrbanArchimateEditor` facade |
 
 **Framing: `fit(options?)`.** Centers the drawing of the displayed
@@ -139,6 +141,33 @@ or a component without size (hidden) — the framing then applies as
 soon as it is shown. No change event. The ⤢ button of the zoom bar
 does the same framing. Inconsistent values (`padding` < 0, `minZoom` >
 `maxZoom`) throw an error.
+
+**Searching: `search(texte)`.** Searches the objects placed in the
+views of the model — elements and relationships; not notes, not group
+frames, not objects retained but placed nowhere. An object is found
+when its **label** contains the text, ignoring case, accents and
+repeated spaces. The label is the name the diagram draws (after the
+translation rules), or the key of an object without name. The method
+returns an array of `{ cle, libelle }`, one per object even when it is
+placed several times: first the labels that **start** with the text,
+then the others, each group in alphabetical order. An empty text lists
+every placed object; with no model, or on an element never put in the
+page, the array is empty. The search follows the live state (placed
+objects, objects renamed by `updateObject`, drawn relationships). It
+changes nothing: no view, no selection, no event.
+
+**Selecting: `select(cle)`.** Selects the object of that key, as
+`search` returns it: every placement of it in the displayed view (an
+object placed twice is selected twice; a relationship is selected by
+its connection). When the displayed view does not place it, the first
+view of the model that does is opened first (`vue-changed` event). A
+selection out of the screen is scrolled into sight, zoom unchanged.
+The method emits `selection`, like a click, and changes neither the
+model nor the drawing (no `changed`, works in read-only mode). It
+returns a promise: `true` when the object is selected, `false`,
+changing nothing, when no view places it, no model is loaded or the
+element is not in the page. A text or a key that is not a string
+throws a `TypeError`.
 
 An element **never put in the page** can load a model: `loadModel`
 checks it (same refusals) and keeps it; it is drawn as soon as the
