@@ -17,9 +17,6 @@ Versionnage sémantique. Le paquet est publié sur PyPI
   sélection dans l'écran sans changer le zoom et émet `selection`
   comme un clic ; il rend `false` quand aucune vue ne place l'objet.
   Type `ObjectMatch` exporté par le paquet.
-
-## 0.4.0 — 6 décembre 2026
-
 - **`fit()` : centrer le diagramme à un zoom lisible**, sur l'élément
   et la façade. Le dessin de la vue affichée est centré sur l'écran,
   au plus grand zoom auquel il tient en entier avec une marge, borné
@@ -30,6 +27,9 @@ Versionnage sémantique. Le paquet est publié sur PyPI
   composant masqué, il s'applique dès qu'il est montré. Le bouton ⤢
   de la barre de zoom fait désormais ce cadrage (il calait un petit
   diagramme en haut à gauche et rendait un grand illisible).
+
+La version 0.4.0 n'a pas été publiée : `fit()`, prévu pour elle, est
+livré avec la 0.5.0.
 
 ## 0.3.0 — 5 décembre 2026
 
