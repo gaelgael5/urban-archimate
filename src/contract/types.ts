@@ -462,6 +462,19 @@ export interface Delegates {
     cleSource: ObjectKey,
     cleCible: ObjectKey
   ) => Promise<ConnectResult | null> | ConnectResult | null;
+
+  /**
+   * Hands the result of `search(texte)` to the host: called once per
+   * search, with the text and every object placed in the views (see
+   * {@link SearchCandidate}), it returns the keys to keep, in the
+   * order to show them. Keys of no placed object are ignored, a
+   * repeated key counts once. Without this delegate, the component
+   * searches the labels on its own.
+   */
+  search?: (
+    texte: string,
+    candidats: SearchCandidate[]
+  ) => Promise<ObjectKey[]> | ObjectKey[];
 }
 
 /** What the host returns when a connect gesture is delegated to it. */
@@ -560,6 +573,30 @@ export interface ObjectMatch {
    * when it has no name.
    */
   libelle: string;
+}
+
+/**
+ * One object placed in the views, as the `search` delegate receives
+ * it. The candidates come found ones first, in the order `search`
+ * would return them without delegate, then the others in alphabetical
+ * order of the label, then of the key: keeping the keys of the found
+ * ones, in order, gives exactly the result without delegate.
+ */
+export interface SearchCandidate extends ObjectMatch {
+
+  /**
+   * Verdict of the component's own search: the label contains the
+   * text (case, accents and repeated spaces ignored). Always true for
+   * an empty text.
+   */
+  trouve: boolean;
+
+  /**
+   * Live data of the object, as a copy: as loaded, as updated by
+   * `updateObject`, or a relationship drawn in this session (no file
+   * yet). A relationship carries its `source` and `cible`.
+   */
+  objet: CartographyObject;
 }
 
 /** Event names used by the component. */

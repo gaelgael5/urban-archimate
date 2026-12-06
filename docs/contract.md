@@ -78,6 +78,7 @@ interface Delegates {
   drop?(cle: string): DropResult | Promise<DropResult>;
   allowedRelations?(cleSource, cleCible): AllowedRelationType[] | Promise<AllowedRelationType[]>;
   connect?(cleSource, cleCible): ConnectResult | null | Promise<ConnectResult | null>;
+  search?(texte: string, candidats: SearchCandidate[]): ObjectKey[] | Promise<ObjectKey[]>;
 }
 ```
 
@@ -96,6 +97,10 @@ interface Delegates {
 - **`connect`** (optional): takes over the whole connect gesture
   instead of `allowedRelations`; see "Relationship creation delegated
   to the host" below.
+- **`search`** (optional): takes over the result of `search(texte)`,
+  to filter on what the component does not know (the properties of
+  the objects, those of related objects); see "Search delegated to the
+  host" below.
 
 The component never makes up what a delegate should have answered: a
 missing delegate disables the matching interaction.
@@ -123,7 +128,7 @@ The custom element carries the same contract as the
 | `exportDiagram(request)` | produces an export (see "Exports") |
 | `setCurrentVue(vueId)` | shows another view of the model |
 | `fit(options?)` | centers the diagram at a readable zoom (see below) |
-| `search(texte)` | searches the objects of the diagram by name; returns `[{ cle, libelle }]` (see below) |
+| `search(texte)` | searches the objects of the diagram by name, or as the `search` delegate decides; returns a promise of `[{ cle, libelle }]` (see below) |
 | `select(cle)` | selects an object on the diagram; returns a promise of a boolean (see below) |
 | `editor` (property) | the underlying `UrbanArchimateEditor` facade |
 
@@ -148,13 +153,66 @@ frames, not objects retained but placed nowhere. An object is found
 when its **label** contains the text, ignoring case, accents and
 repeated spaces. The label is the name the diagram draws (after the
 translation rules), or the key of an object without name. The method
-returns an array of `{ cle, libelle }`, one per object even when it is
-placed several times: first the labels that **start** with the text,
-then the others, each group in alphabetical order. An empty text lists
+returns a promise of an array of `{ cle, libelle }`, one per object
+even when it is placed several times: first the labels that **start**
+with the text, then the others, each group in alphabetical order. An empty text lists
 every placed object; with no model, or on an element never put in the
 page, the array is empty. The search follows the live state (placed
 objects, objects renamed by `updateObject`, drawn relationships). It
 changes nothing: no view, no selection, no event.
+
+**Search delegated to the host: the `search` delegate.** The component
+only searches the labels. With the `search` delegate, the host
+decides, for instance to filter on the properties of related objects
+("the applications related to a process whose owner is X").
+`search(texte)` calls it **once**, with the text and **every** placed
+object, found or not:
+
+```ts
+interface SearchCandidate {
+  cle: ObjectKey;           // key of the object
+  libelle: string;          // drawn label, as search returns it
+  trouve: boolean;          // the component's search finds it
+  objet: CartographyObject; // its live data, as a copy
+}
+```
+
+- `trouve` (found) is the verdict of the label search; it is `true`
+  for all when the text is empty.
+- `objet` carries the live data: as loaded, as updated by
+  `updateObject`, or a relationship drawn in this session. A
+  relationship carries `source` and `cible`. These are copies: the
+  host cannot alter the model through them.
+- Order of the candidates: found ones first, in the order `search`
+  would return without delegate; then the others, in alphabetical
+  order of the label, then of the key. Keeping the keys of the found
+  ones, in order, gives exactly the result without delegate.
+
+The delegate returns (directly or through a promise) the **list of
+keys** to keep, in the order wanted; `search` returns the
+`{ cle, libelle }` in that order. A key of no placed object is
+ignored; a repeated key counts once. If the delegate rejects, `search`
+rejects with the same error; if it returns anything but an array of
+strings, `search` rejects with a `TypeError`. With no model, or on an
+element never put in the page, the delegate is not called and the
+array is empty. The search stays read-only.
+
+```js
+editor.delegates = {
+  ...delegates,
+  // the found objects related to an object whose owner is X
+  search(texte, candidats) {
+    const byKey = new Map(candidats.map((c) => [ c.cle, c.objet ]));
+    const ownerX = (cle) => byKey.get(cle)?.proprietes?.responsable === 'X';
+    const relatedToX = (cle) => candidats.some(({ objet: r }) =>
+      r.source && r.cible &&
+      ((r.source === cle && ownerX(r.cible)) ||
+       (r.cible === cle && ownerX(r.source))));
+
+    return candidats.filter((c) => c.trouve && relatedToX(c.cle)).map((c) => c.cle);
+  }
+};
+```
 
 **Selecting: `select(cle)`.** Selects the object of that key, as
 `search` returns it: every placement of it in the displayed view (an
@@ -167,7 +225,7 @@ model nor the drawing (no `changed`, works in read-only mode). It
 returns a promise: `true` when the object is selected, `false`,
 changing nothing, when no view places it, no model is loaded or the
 element is not in the page. A text or a key that is not a string
-throws a `TypeError`.
+rejects the promise with a `TypeError`.
 
 An element **never put in the page** can load a model: `loadModel`
 checks it (same refusals) and keeps it; it is drawn as soon as the

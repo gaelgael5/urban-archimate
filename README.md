@@ -35,7 +35,9 @@ files.
   was never put in the page.
 - **Search and selection driven by the host**: `search(texte)`
   returns the objects of the diagram whose name contains the text,
-  `select(cle)` selects one (opening its view when needed).
+  `select(cle)` selects one (opening its view when needed). With the
+  `search` delegate, the host takes over the result, e.g. to filter on
+  the properties of related objects.
 - Read-only mode, theme through CSS variables (`--ua-*`).
 
 ## Install and use
@@ -45,7 +47,7 @@ ships the built JS, the TypeScript types of the contract, the JSON
 Schema of the hydrated model and the license notices.
 
 ```bash
-pip install urban-archimate==0.5.0
+pip install urban-archimate==0.6.0
 ```
 
 ```python

@@ -3,6 +3,28 @@
 Versionnage sémantique. Le paquet est publié sur PyPI
 (`pip install urban-archimate==x.y.z`) à chaque étiquette `vx.y.z`.
 
+## 0.6.0 — 6 décembre 2026
+
+- **Délégué `search` : l'hôte reprend la recherche.** Le composant ne
+  cherche que sur le libellé ; avec ce délégué, l'hôte peut filtrer
+  sur ce qu'il est seul à connaître, par exemple les propriétés des
+  objets reliés. `search(texte)` l'appelle une fois, avec le texte et
+  tous les objets placés, chacun sous la forme
+  `{ cle, libelle, trouve, objet }` : `trouve` est le verdict de la
+  recherche par libellé, `objet` une copie des données vivantes (une
+  relation porte `source` et `cible`). Les trouvés viennent d'abord,
+  dans l'ordre par défaut, puis les autres. Le délégué rend la liste
+  des clés à garder, dans l'ordre voulu ; les clés non placées et les
+  doublons sont ignorés, une réponse qui n'est pas un tableau de clés
+  fait rejeter la recherche. Sans délégué, rien ne change. Type
+  `SearchCandidate` exporté par le paquet. Même contrat que les autres
+  composants urban-*.
+- **Rupture : `search(texte)` rend désormais une promesse**
+  (`Promise<ObjectMatch[]>`), avec ou sans délégué, car un délégué
+  peut avoir à chercher des données. Remplacer `editeur.search(t)` par
+  `await editeur.search(t)`. Un texte qui n'est pas une chaîne fait
+  rejeter la promesse au lieu de lever l'erreur.
+
 ## 0.5.0 — 6 décembre 2026
 
 - **`search(texte)` et `select(cle)`**, sur l'élément et la façade :

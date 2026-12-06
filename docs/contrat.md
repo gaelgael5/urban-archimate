@@ -73,6 +73,7 @@ interface Delegates {
   drop?(cle: string): DropResult | Promise<DropResult>;
   allowedRelations?(cleSource, cleCible): AllowedRelationType[] | Promise<AllowedRelationType[]>;
   connect?(cleSource, cleCible): ConnectResult | null | Promise<ConnectResult | null>;
+  search?(texte: string, candidats: SearchCandidate[]): ObjectKey[] | Promise<ObjectKey[]>;
 }
 ```
 
@@ -91,6 +92,10 @@ interface Delegates {
 - **`connect`** (facultatif) : prend tout le geste de liaison en
   charge à la place d'`allowedRelations` ; voir « Création de relation
   déléguée à l'hôte » plus bas.
+- **`search`** (facultatif) : reprend le résultat de `search(texte)`,
+  pour filtrer sur ce que le composant ne connaît pas (les propriétés
+  des objets, celles des objets reliés) ; voir « Recherche déléguée à
+  l'hôte » plus bas.
 
 Le composant n'invente jamais ce qu'un délégué aurait dû répondre : un
 délégué absent désactive l'interaction correspondante.
@@ -118,7 +123,7 @@ L'élément personnalisé porte le même contrat que la façade
 | `exportDiagram(requete)` | produit un export (voir « Exports ») |
 | `setCurrentVue(vueId)` | affiche une autre vue du modèle |
 | `fit(options?)` | centre le diagramme à un zoom lisible (voir ci-dessous) |
-| `search(texte)` | cherche les objets du diagramme par leur nom ; rend `[{ cle, libelle }]` (voir ci-dessous) |
+| `search(texte)` | cherche les objets du diagramme par leur nom, ou comme le décide le délégué `search` ; rend une promesse de `[{ cle, libelle }]` (voir ci-dessous) |
 | `select(cle)` | sélectionne un objet sur le diagramme ; rend une promesse de booléen (voir ci-dessous) |
 | `editor` (propriété) | la façade `UrbanArchimateEditor` sous-jacente |
 
@@ -144,14 +149,68 @@ cadres, ni les objets retenus mais placés nulle part. Un objet est
 trouvé quand son **libellé** contient le texte, sans tenir compte de
 la casse, des accents ni des espaces répétés. Le libellé est le nom
 que le diagramme dessine (après les règles de traduction), ou la clé
-d'un objet sans nom. La méthode rend un tableau `{ cle, libelle }`,
-un par objet même s'il est placé plusieurs fois : d'abord les libellés
+d'un objet sans nom. La méthode rend une promesse d'un tableau
+`{ cle, libelle }`, un par objet même s'il est placé plusieurs fois :
+d'abord les libellés
 qui **commencent** par le texte, puis les autres, chaque groupe dans
 l'ordre alphabétique. Un texte vide liste tous les objets placés ;
 sans modèle, ou sur un élément jamais mis dans la page, le tableau est
 vide. La recherche suit l'état vivant (objets posés, renommés par
 `updateObject`, relations tracées). Elle ne change rien : ni vue, ni
 sélection, ni événement.
+
+**Recherche déléguée à l'hôte : le délégué `search`.** Le composant ne
+cherche que sur le libellé. Avec le délégué `search`, c'est l'hôte qui
+décide, par exemple pour filtrer sur les propriétés des objets reliés
+(« les applications reliées à un processus dont le responsable est
+X »). `search(texte)` l'appelle **une fois**, avec le texte et
+**tous** les objets placés, trouvés ou non :
+
+```ts
+interface SearchCandidate {
+  cle: ObjectKey;           // clé de l'objet
+  libelle: string;          // libellé dessiné, comme search le rend
+  trouve: boolean;          // la recherche du composant le trouve
+  objet: CartographyObject; // ses données vivantes, en copie
+}
+```
+
+- `trouve` est le verdict de la recherche par libellé ; il vaut `true`
+  pour tous quand le texte est vide.
+- `objet` porte les données vivantes : telles que chargées, mises à
+  jour par `updateObject`, ou relation tracée dans la session. Une
+  relation porte `source` et `cible`. Ce sont des copies : l'hôte ne
+  peut pas modifier le modèle par là.
+- Ordre des candidats : d'abord les trouvés, dans l'ordre que `search`
+  rendrait sans délégué ; puis les autres, par ordre alphabétique du
+  libellé, puis de la clé. Garder les clés des trouvés, dans l'ordre,
+  redonne exactement le résultat sans délégué.
+
+Le délégué rend (directement ou par une promesse) la **liste des clés**
+à garder, dans l'ordre voulu ; `search` rend les `{ cle, libelle }`
+dans cet ordre. Une clé qui ne désigne aucun objet placé est ignorée ;
+une clé répétée ne compte qu'une fois. Si le délégué rejette, `search`
+rejette avec la même erreur ; s'il rend autre chose qu'un tableau de
+chaînes, `search` rejette avec une `TypeError`. Sans modèle, ou sur un
+élément jamais mis dans la page, le délégué n'est pas appelé et le
+tableau est vide. La recherche reste en lecture seule.
+
+```js
+editeur.delegates = {
+  ...delegues,
+  // les objets trouvés reliés à un objet dont le responsable est X
+  search(texte, candidats) {
+    const parCle = new Map(candidats.map((c) => [ c.cle, c.objet ]));
+    const responsableX = (cle) => parCle.get(cle)?.proprietes?.responsable === 'X';
+    const relieAX = (cle) => candidats.some(({ objet: r }) =>
+      r.source && r.cible &&
+      ((r.source === cle && responsableX(r.cible)) ||
+       (r.cible === cle && responsableX(r.source))));
+
+    return candidats.filter((c) => c.trouve && relieAX(c.cle)).map((c) => c.cle);
+  }
+};
+```
 
 **Sélectionner : `select(cle)`.** Sélectionne l'objet de cette clé,
 telle que `search` la rend : toutes ses places dans la vue affichée
@@ -164,7 +223,8 @@ modifie ni le modèle ni le dessin (aucun `changed`, marche en lecture
 seule). Elle rend une promesse : `true` quand l'objet est sélectionné,
 `false` sans rien changer quand aucune vue ne le place, qu'aucun
 modèle n'est chargé ou que l'élément n'est pas dans la page. Un texte
-ou une clé qui n'est pas une chaîne lève une `TypeError`.
+ou une clé qui n'est pas une chaîne fait rejeter la promesse avec une
+`TypeError`.
 
 Un élément **jamais mis dans la page** peut charger un modèle :
 `loadModel` le vérifie (mêmes refus) et le garde ; il est dessiné dès
