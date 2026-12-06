@@ -16,6 +16,8 @@ import type {
   CartographyObject,
   Delegates,
   HydratedModel,
+  ObjectKey,
+  ObjectMatch,
   SaveResult
 } from '../contract/types.ts';
 
@@ -228,6 +230,34 @@ export class UrbanArchimateElement extends HTMLElement {
    */
   fit(options?: FitOptions): number | null {
     return this._editor ? this._editor.fit(options) : null;
+  }
+
+  /**
+   * Searches the objects placed in the views of the model by their
+   * label (see `UrbanArchimateEditor.search`): their key and label.
+   * Empty list when no model is loaded or the element was never put
+   * in the page.
+   */
+  search(texte: string): ObjectMatch[] {
+    if (typeof texte !== 'string') {
+      throw new TypeError('search : le texte cherché doit être une chaîne');
+    }
+
+    return this._editor ? this._editor.search(texte) : [];
+  }
+
+  /**
+   * Selects the object of the given key on the diagram (see
+   * `UrbanArchimateEditor.select`). Resolves to false, changing
+   * nothing, when no view places it, no model is loaded or the element
+   * is not in the page.
+   */
+  async select(cle: ObjectKey): Promise<boolean> {
+    if (typeof cle !== 'string') {
+      throw new TypeError('select : la clé de l\'objet doit être une chaîne');
+    }
+
+    return this._editor ? this._editor.select(cle) : false;
   }
 
   /**

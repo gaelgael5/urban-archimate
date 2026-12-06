@@ -546,6 +546,22 @@ export interface SelectionEvent {
   nombre: number;
 }
 
+/**
+ * One result of `search(texte)`: an object placed in the views of the
+ * model, as `select(cle)` takes it.
+ */
+export interface ObjectMatch {
+
+  /** Functional key of the object. */
+  cle: ObjectKey;
+
+  /**
+   * Label of the object: its name as the diagram draws it, or its key
+   * when it has no name.
+   */
+  libelle: string;
+}
+
 /** Event names used by the component. */
 export type EventName = 'changed' | 'selection' | 'import.done';
 

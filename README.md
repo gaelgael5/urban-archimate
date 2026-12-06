@@ -33,6 +33,9 @@ files.
   PNG of a view, Mermaid and PlantUML of a view, Open Group exchange
   format (XSD 3.1) of the model — even when the component is hidden or
   was never put in the page.
+- **Search and selection driven by the host**: `search(texte)`
+  returns the objects of the diagram whose name contains the text,
+  `select(cle)` selects one (opening its view when needed).
 - Read-only mode, theme through CSS variables (`--ua-*`).
 
 ## Install and use
@@ -42,7 +45,7 @@ ships the built JS, the TypeScript types of the contract, the JSON
 Schema of the hydrated model and the license notices.
 
 ```bash
-pip install urban-archimate==0.4.0
+pip install urban-archimate==0.5.0
 ```
 
 ```python
