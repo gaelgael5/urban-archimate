@@ -1,12 +1,19 @@
 /* eslint-disable @typescript-eslint/no-explicit-any */
 /**
  * Search and selection of the objects placed in the views of the live
- * model (search(texte), select(cle) of the facade and the element).
+ * model (search(texte), select(cle) of the facade and the element),
+ * and what the `search` delegate receives and returns.
  *
  * Read-only: nothing here changes the model or the drawing.
  */
 
-import type { ModelView, ObjectKey, ObjectMatch } from '../contract/types.ts';
+import type {
+  CartographyObject,
+  ModelView,
+  ObjectKey,
+  ObjectMatch,
+  SearchCandidate
+} from '../contract/types.ts';
 
 /** An object placed in at least one view of the live model. */
 export interface PlacedObject extends ObjectMatch {
@@ -85,6 +92,43 @@ export function searchForm(texte: string): string {
 
 const collator = new Intl.Collator('fr', { sensitivity: 'base', numeric: true });
 
+/** Rank of an object for a text: starts with it, contains it, or not. */
+const STARTS = 0;
+const CONTAINS = 1;
+const MISSING = 2;
+
+/**
+ * Every object with its rank for the text, sorted: labels that start
+ * with the text first, then those that contain it, then the others;
+ * each group in alphabetical order of the label, then of the key. An
+ * empty text starts every label.
+ */
+function ranked<T extends ObjectMatch>(
+    objects: Iterable<T>,
+    texte: string
+): { object: T, rank: number }[] {
+
+  const wanted = searchForm(texte);
+
+  const entries: { object: T, rank: number }[] = [];
+
+  for (const object of objects) {
+    const position = searchForm(object.libelle).indexOf(wanted);
+
+    entries.push({
+      object,
+      rank: position === 0 ? STARTS : position > 0 ? CONTAINS : MISSING
+    });
+  }
+
+  entries.sort((a, b) =>
+    a.rank - b.rank ||
+    collator.compare(a.object.libelle, b.object.libelle) ||
+    (a.object.cle < b.object.cle ? -1 : a.object.cle > b.object.cle ? 1 : 0));
+
+  return entries;
+}
+
 /**
  * The objects whose label contains the text, ignoring case and accents.
  * Labels that start with the text come first, then the others; each
@@ -96,22 +140,57 @@ export function searchObjects(
     texte: string
 ): ObjectMatch[] {
 
-  const wanted = searchForm(texte);
+  return ranked(objects, texte)
+    .filter(({ rank }) => rank !== MISSING)
+    .map(({ object: { cle, libelle } }) => ({ cle, libelle }));
+}
 
-  const matches: { match: ObjectMatch, rank: number }[] = [];
+/**
+ * The candidates handed to the `search` delegate: every object, with
+ * the verdict of `searchObjects` (`trouve`) — found ones first, in the
+ * order `searchObjects` gives, then the others in alphabetical order.
+ */
+export function searchCandidates(
+    objects: Iterable<ObjectMatch & { objet: CartographyObject }>,
+    texte: string
+): SearchCandidate[] {
 
-  for (const { cle, libelle } of objects) {
-    const position = searchForm(libelle).indexOf(wanted);
+  return ranked(objects, texte).map(({ object: { cle, libelle, objet }, rank }) => ({
+    cle,
+    libelle,
+    trouve: rank !== MISSING,
+    objet
+  }));
+}
 
-    if (position !== -1) {
-      matches.push({ match: { cle, libelle }, rank: position === 0 ? 0 : 1 });
+/**
+ * The result of a search from the keys the `search` delegate
+ * returned: in their order, with the labels of the placed objects.
+ * Keys of no placed object are ignored, a repeated key counts once.
+ * Anything but an array of strings is refused: the component does not
+ * guess what the delegate meant.
+ */
+export function delegatedMatches(
+    cles: unknown,
+    placed: Map<ObjectKey, ObjectMatch>
+): ObjectMatch[] {
+
+  if (!Array.isArray(cles) || cles.some((cle) => typeof cle !== 'string')) {
+    throw new TypeError(
+      'search : le délégué search doit rendre un tableau de clés (chaînes)');
+  }
+
+  const matches: ObjectMatch[] = [];
+  const seen = new Set<ObjectKey>();
+
+  for (const cle of cles as ObjectKey[]) {
+    const object = placed.get(cle);
+
+    if (object && !seen.has(cle)) {
+      seen.add(cle);
+      matches.push({ cle, libelle: object.libelle });
     }
   }
 
-  matches.sort((a, b) =>
-    a.rank - b.rank ||
-    collator.compare(a.match.libelle, b.match.libelle) ||
-    (a.match.cle < b.match.cle ? -1 : a.match.cle > b.match.cle ? 1 : 0));
-
-  return matches.map(({ match }) => match);
+  return matches;
 }

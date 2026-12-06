@@ -94,7 +94,7 @@ export class UrbanArchimateElement extends HTMLElement {
     }
   }
 
-  /** The host delegates (toolbox, drop, allowedRelations). */
+  /** The host delegates (toolbox, drop, allowedRelations, connect, search). */
   get delegates(): Delegates {
     return this._delegates;
   }
@@ -234,11 +234,12 @@ export class UrbanArchimateElement extends HTMLElement {
 
   /**
    * Searches the objects placed in the views of the model by their
-   * label (see `UrbanArchimateEditor.search`): their key and label.
-   * Empty list when no model is loaded or the element was never put
-   * in the page.
+   * label, or as the `search` delegate decides (see
+   * `UrbanArchimateEditor.search`): resolves to their key and label.
+   * Empty list, without calling the delegate, when no model is loaded
+   * or the element was never put in the page.
    */
-  search(texte: string): ObjectMatch[] {
+  async search(texte: string): Promise<ObjectMatch[]> {
     if (typeof texte !== 'string') {
       throw new TypeError('search : le texte cherché doit être une chaîne');
     }

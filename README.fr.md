@@ -36,7 +36,9 @@ de ces objets. Il ne touche jamais au disque : c'est l'hôte qui lit et
   ou n'a jamais été mis dans la page.
 - **Recherche et sélection pilotées par l'hôte** : `search(texte)`
   rend les objets du diagramme dont le nom contient le texte,
-  `select(cle)` en sélectionne un (et ouvre sa vue au besoin).
+  `select(cle)` en sélectionne un (et ouvre sa vue au besoin). Avec le
+  délégué `search`, l'hôte reprend le résultat, par exemple pour
+  filtrer sur les propriétés des objets reliés.
 - Lecture seule, thème par variables CSS (`--ua-*`).
 
 ## Installation et utilisation
@@ -46,7 +48,7 @@ embarque le JS construit, les types TypeScript du contrat, le JSON
 Schema du modèle hydraté et les notices de licence.
 
 ```bash
-pip install urban-archimate==0.5.0
+pip install urban-archimate==0.6.0
 ```
 
 ```python

@@ -131,16 +131,16 @@ describe('search(texte) — chercher les objets par leur nom', () => {
   it('trouve sans tenir compte de la casse ni des accents, rend clé et libellé', async () => {
     const element = await shown();
 
-    expect(element.search('paiement')).toEqual([
+    expect(await element.search('paiement')).toEqual([
       { cle: 'EL-D', libelle: 'Paiement en ligne' },
       { cle: 'EL-C', libelle: 'Écran de PAIEMENT' }
     ]);
 
-    expect(element.search('  ÉCRAN   de ')).toEqual([
+    expect(await element.search('  ÉCRAN   de ')).toEqual([
       { cle: 'EL-C', libelle: 'Écran de PAIEMENT' }
     ]);
 
-    expect(element.search('introuvable')).toEqual([]);
+    expect(await element.search('introuvable')).toEqual([]);
   });
 
   it('met d\'abord les libellés qui commencent par le texte, puis l\'ordre alphabétique', async () => {
@@ -148,7 +148,7 @@ describe('search(texte) — chercher les objets par leur nom', () => {
 
     // « de » : Début… et Déclenche commencent par « de » (dans l'ordre
     // alphabétique) ; Écran de… le contient seulement
-    expect(element.search('de').map((match) => match.cle)).toEqual([
+    expect((await element.search('de')).map((match) => match.cle)).toEqual([
       'EL-A', 'REL-AB', 'EL-C'
     ]);
   });
@@ -156,7 +156,7 @@ describe('search(texte) — chercher les objets par leur nom', () => {
   it('un texte vide liste tous les objets placés : relations comprises, ni notes ni objets non placés', async () => {
     const element = await shown();
 
-    const tous = element.search('');
+    const tous = await element.search('');
 
     expect(tous.map((match) => match.cle)).toEqual([
       'EL-LOIN', 'EL-A', 'REL-AB', 'EL-C', 'EL-E', 'EL-B', 'EL-D'
@@ -166,8 +166,8 @@ describe('search(texte) — chercher les objets par leur nom', () => {
     expect(tous).toContainEqual({ cle: 'EL-E', libelle: 'EL-E' });
 
     // EL-X est retenu mais placé dans aucune vue ; la note n'a pas de clé
-    expect(element.search('oublié')).toEqual([]);
-    expect(element.search('à revoir')).toEqual([]);
+    expect(await element.search('oublié')).toEqual([]);
+    expect(await element.search('à revoir')).toEqual([]);
   });
 
   it('suit l\'état vivant : un objet renommé par updateObject est trouvé sous son nouveau nom', async () => {
@@ -175,8 +175,8 @@ describe('search(texte) — chercher les objets par leur nom', () => {
 
     element.editor.updateObject({ cle: 'EL-B', type: 'processus', nom: 'Clôture' });
 
-    expect(element.search('clot')).toEqual([ { cle: 'EL-B', libelle: 'Clôture' } ]);
-    expect(element.search('fin')).toEqual([]);
+    expect(await element.search('clot')).toEqual([ { cle: 'EL-B', libelle: 'Clôture' } ]);
+    expect(await element.search('fin')).toEqual([]);
   });
 
   it('ne change rien : ni vue, ni sélection, ni événement', async () => {
@@ -184,23 +184,197 @@ describe('search(texte) — chercher les objets par leur nom', () => {
     const events = recorder(element, [ 'changed', 'selection', 'vue-changed' ]);
     const viewbox = canvasOf(element).viewbox();
 
-    element.search('paiement');
-    element.search('');
+    await element.search('paiement');
+    await element.search('');
 
     expect(events).toEqual([]);
     expect(selectedOf(element)).toEqual([]);
     expect(canvasOf(element).viewbox()).toEqual(viewbox);
   });
 
-  it('sans modèle ou sur un élément jamais attaché : liste vide ; texte non chaîne refusé', async () => {
+  it('sans modèle ou sur un élément jamais attaché : liste vide ; texte non chaîne rejeté', async () => {
     const vide = await shown(null);
-    expect(vide.search('a')).toEqual([]);
+    expect(await vide.search('a')).toEqual([]);
 
     const detache = document.createElement('urban-archimate');
     await detache.loadModel(twoViewModel());
-    expect(detache.search('paiement')).toEqual([]);
+    expect(await detache.search('paiement')).toEqual([]);
 
-    expect(() => vide.search(42)).toThrow(TypeError);
+    await expect(vide.search(42)).rejects.toThrow(TypeError);
+  });
+});
+
+describe('délégué search — l\'hôte reprend la recherche', () => {
+
+  /** A search delegate that records its calls and answers `reponse`. */
+  function espion(reponse = []) {
+    const appels = [];
+    const search = (texte, candidats) => {
+      appels.push({ texte, candidats });
+      return typeof reponse === 'function' ? reponse(texte, candidats) : reponse;
+    };
+
+    return { appels, search };
+  }
+
+  it('reçoit, une fois, tous les objets placés : trouvés d\'abord dans l\'ordre par défaut, puis les autres', async () => {
+    const element = await shown();
+    const { appels, search } = espion();
+    element.delegates = { search };
+
+    await element.search('paiement');
+
+    expect(appels).toHaveLength(1);
+    expect(appels[ 0 ].texte).toBe('paiement');
+
+    const candidats = appels[ 0 ].candidats;
+
+    expect(candidats.map(({ cle, trouve }) => [ cle, trouve ])).toEqual([
+      [ 'EL-D', true ], [ 'EL-C', true ],
+      [ 'EL-LOIN', false ], [ 'EL-A', false ], [ 'REL-AB', false ],
+      [ 'EL-E', false ], [ 'EL-B', false ]
+    ]);
+
+    // garder les trouvés, dans l'ordre, redonne le résultat sans délégué
+    const sansDelegue = await shown();
+    expect((await sansDelegue.search('paiement')).map((match) => match.cle))
+      .toEqual(candidats.filter((c) => c.trouve).map((c) => c.cle));
+
+    // chaque candidat porte son libellé et ses données ; une relation, ses extrémités
+    expect(candidats.find((c) => c.cle === 'REL-AB')).toEqual({
+      cle: 'REL-AB',
+      libelle: 'Déclenche',
+      trouve: false,
+      objet: { cle: 'REL-AB', type: 'declenchement', source: 'EL-A', cible: 'EL-B', nom: 'Déclenche' }
+    });
+    expect(candidats.find((c) => c.cle === 'EL-E')).toMatchObject({
+      libelle: 'EL-E', objet: { cle: 'EL-E', type: 'processus' }
+    });
+  });
+
+  it('texte vide : tous les candidats sont trouvés ; un délégué asynchrone est attendu', async () => {
+    const element = await shown();
+    const { appels, search } = espion(async () => [ 'EL-C' ]);
+    element.delegates = { search };
+
+    expect(await element.search('')).toEqual([ { cle: 'EL-C', libelle: 'Écran de PAIEMENT' } ]);
+    expect(appels[ 0 ].candidats).toHaveLength(7);
+    expect(appels[ 0 ].candidats.every((c) => c.trouve)).toBe(true);
+  });
+
+  it('rend les objets dans l\'ordre des clés rendues ; clés non placées et doublons ignorés', async () => {
+    const element = await shown();
+    element.delegates = espion([ 'EL-B', 'EL-INCONNU', 'EL-X', 'EL-A', 'EL-B' ]);
+
+    expect(await element.search('paiement')).toEqual([
+      { cle: 'EL-B', libelle: 'Fin' },
+      { cle: 'EL-A', libelle: 'Début de la commande' }
+    ]);
+  });
+
+  it('filtre sur les propriétés des objets reliés, que le composant ne connaît pas', async () => {
+    const model = twoViewModel();
+    model.documents.find((doc) => doc.data.cle === 'EL-B').data.proprietes = { responsable: 'X' };
+
+    const element = await shown(model);
+
+    // les objets trouvés reliés à un objet dont le responsable est X
+    element.delegates = {
+      search(texte, candidats) {
+        const parCle = new Map(candidats.map((c) => [ c.cle, c.objet ]));
+        const responsableX = (cle) => parCle.get(cle)?.proprietes?.responsable === 'X';
+        const relieAX = (cle) => candidats.some(({ objet: r }) =>
+          r.source && r.cible &&
+          ((r.source === cle && responsableX(r.cible)) ||
+           (r.cible === cle && responsableX(r.source))));
+
+        return candidats.filter((c) => c.trouve && relieAX(c.cle)).map((c) => c.cle);
+      }
+    };
+
+    expect(await element.search('')).toEqual([ { cle: 'EL-A', libelle: 'Début de la commande' } ]);
+    expect(await element.search('paiement')).toEqual([]);
+
+    // les données suivent l'état vivant : updateObject retire la propriété
+    element.editor.updateObject({ cle: 'EL-B', type: 'processus', nom: 'Fin' });
+    expect(await element.search('')).toEqual([]);
+  });
+
+  it('le délégué reçoit des copies : il ne peut pas modifier le modèle', async () => {
+    const element = await shown();
+    const avant = JSON.stringify(element.save());
+
+    element.delegates = espion((texte, candidats) => {
+      for (const candidat of candidats) {
+        candidat.libelle = 'abîmé';
+        candidat.objet.nom = 'abîmé';
+        candidat.objet.source = 'EL-D';
+      }
+
+      return [ 'EL-B' ];
+    });
+
+    // le libellé rendu est celui du composant, pas celui du candidat modifié
+    expect(await element.search('')).toEqual([ { cle: 'EL-B', libelle: 'Fin' } ]);
+
+    element.delegates = {};
+    expect(await element.search('fin')).toEqual([ { cle: 'EL-B', libelle: 'Fin' } ]);
+    expect(JSON.stringify(element.save())).toBe(avant);
+  });
+
+  it('un rejet du délégué rejette la recherche ; une réponse qui n\'est pas un tableau de clés aussi', async () => {
+    const element = await shown();
+
+    element.delegates = { search: () => { throw new Error('index de l\'hôte indisponible'); } };
+    await expect(element.search('a')).rejects.toThrow('index de l\'hôte indisponible');
+
+    element.delegates = { search: async () => { throw new Error('délai dépassé'); } };
+    await expect(element.search('a')).rejects.toThrow('délai dépassé');
+
+    for (const reponse of [ null, undefined, 'EL-A', { cles: [ 'EL-A' ] }, [ 'EL-A', 3 ] ]) {
+      element.delegates = { search: () => reponse };
+      await expect(element.search('a')).rejects.toThrow(/délégué search/);
+      await expect(element.search('a')).rejects.toBeInstanceOf(TypeError);
+    }
+  });
+
+  it('sans modèle ou sur un élément jamais attaché : liste vide, délégué non appelé', async () => {
+    const { appels, search } = espion([ 'EL-A' ]);
+
+    const vide = await shown(null);
+    vide.delegates = { search };
+    expect(await vide.search('a')).toEqual([]);
+
+    const detache = document.createElement('urban-archimate');
+    detache.delegates = { search };
+    await detache.loadModel(twoViewModel());
+    expect(await detache.search('a')).toEqual([]);
+
+    expect(appels).toEqual([]);
+  });
+
+  it('ne change rien : ni vue, ni sélection, ni événement, ni modèle', async () => {
+    const element = await shown();
+    element.delegates = espion([ 'EL-C', 'EL-A' ]);
+
+    const avant = JSON.stringify(element.save());
+    const events = recorder(element, [ 'changed', 'selection', 'vue-changed' ]);
+    const viewbox = canvasOf(element).viewbox();
+
+    await element.search('paiement');
+
+    expect(events).toEqual([]);
+    expect(selectedOf(element)).toEqual([]);
+    expect(currentVueOf(element)).toBe('VUE-1');
+    expect(canvasOf(element).viewbox()).toEqual(viewbox);
+    expect(JSON.stringify(element.save())).toBe(avant);
+  });
+
+  it('la façade porte le même délégué que l\'élément', async () => {
+    const element = await shown();
+    element.editor.delegates = espion([ 'EL-D' ]);
+
+    expect(await element.editor.search('x')).toEqual([ { cle: 'EL-D', libelle: 'Paiement en ligne' } ]);
   });
 });
 
@@ -307,7 +481,7 @@ describe('select(cle) — sélectionner un objet sur le diagramme', () => {
   it('search puis select : le parcours d\'une boîte de recherche de l\'hôte', async () => {
     const element = await shown();
 
-    const [ premier ] = element.search('archiv');
+    const [ premier ] = await element.search('archiv');
     await expect(element.select(premier.cle)).resolves.toBe(true);
 
     expect(selectedOf(element).map((shape) => shape.businessObject.hostKey)).toEqual([ 'EL-LOIN' ]);

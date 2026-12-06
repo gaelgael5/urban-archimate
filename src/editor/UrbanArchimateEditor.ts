@@ -44,7 +44,13 @@ import { applyRules } from '../rules/engine.ts';
 import { exportExchange } from '../exchange/export.ts';
 
 import { drawingBounds, viewElementsOf } from './drawing-bounds.ts';
-import { placedObjects, searchObjects, type PlacedObject } from './object-search.ts';
+import {
+  delegatedMatches,
+  placedObjects,
+  searchCandidates,
+  searchObjects,
+  type PlacedObject
+} from './object-search.ts';
 
 import { exportCapabilities } from '../export/capabilities.ts';
 import { exportDiagram as runExport } from '../export/export.ts';
@@ -816,11 +822,7 @@ export class UrbanArchimateEditor {
     const businessObject = connection.businessObject || {};
     const cle = businessObject.hostKey;
 
-    const objet = cle && this._hydrated
-      ? ((this._hydrated.documents || [])
-        .find((doc) => doc.data && doc.data.cle === cle)?.data ||
-        this._newRelationships.find((relation) => relation.cle === cle))
-      : undefined;
+    const objet = cle ? this._liveObject(cle) : undefined;
 
     const schema = objet && this._hydrated
       ? schemasOf(this._hydrated).get(objet.type)
@@ -929,12 +931,7 @@ export class UrbanArchimateEditor {
       return;
     }
 
-    const document_ = (this._hydrated.documents || []).find(
-      (doc) => doc.data.cle === cle);
-
-    const objet = document_
-      ? document_.data
-      : this._newRelationships.find((relation) => relation.cle === cle);
+    const objet = this._liveObject(cle);
 
     if (!objet) {
       this._grid.clear();
@@ -1567,14 +1564,19 @@ export class UrbanArchimateEditor {
    * Searches the objects (elements and relationships) placed in the
    * views of the model: those whose label — the name drawn on the
    * diagram, or the key of an object without name — contains the
-   * text, case and accents ignored. Returns their key and label;
+   * text, case and accents ignored. Resolves to their key and label;
    * labels that start with the text first, then the others, each
    * group in alphabetical order. An empty text lists every placed
    * object; no model loaded gives an empty list.
    *
+   * With the `search` delegate, the host decides: it receives every
+   * placed object with the verdict above and its live data, and
+   * returns the keys to keep, in order. Its rejection, or an answer
+   * that is not an array of keys, rejects the search.
+   *
    * Read-only: nothing changes on the diagram, no event.
    */
-  search(texte: string): ObjectMatch[] {
+  async search(texte: string): Promise<ObjectMatch[]> {
     if (typeof texte !== 'string') {
       throw new TypeError('search : le texte cherché doit être une chaîne');
     }
@@ -1583,7 +1585,27 @@ export class UrbanArchimateEditor {
       return [];
     }
 
-    return searchObjects(this._placedObjects().values(), texte);
+    const placed = this._placedObjects();
+
+    if (!this._delegates.search) {
+      return searchObjects(placed.values(), texte);
+    }
+
+    // every placed object carries data (checked at load, absorbed at
+    // drop and connect); the host gets copies, it cannot alter the model
+    const objects: (ObjectMatch & { objet: CartographyObject })[] = [];
+
+    for (const { cle, libelle } of placed.values()) {
+      const objet = this._liveObject(cle);
+
+      if (objet) {
+        objects.push({ cle, libelle, objet: structuredClone(objet) });
+      }
+    }
+
+    const cles = await this._delegates.search(texte, searchCandidates(objects, texte));
+
+    return delegatedMatches(cles, placed);
   }
 
   /**
@@ -1643,6 +1665,20 @@ export class UrbanArchimateEditor {
   /** The objects placed in the views of the live model, by key. */
   private _placedObjects(): Map<ObjectKey, PlacedObject> {
     return placedObjects(this._hydrated!.vues || [], this._built!.viewsByVueId);
+  }
+
+  /**
+   * Live data of an object: its loaded document (as updated by
+   * `updateObject`), or a relationship drawn in this session.
+   */
+  private _liveObject(cle: ObjectKey): CartographyObject | undefined {
+    if (!this._hydrated) {
+      return undefined;
+    }
+
+    return (this._hydrated.documents || [])
+      .find((doc) => doc.data && doc.data.cle === cle)?.data ||
+      this._newRelationships.find((relation) => relation.cle === cle);
   }
 
   /** What the component can export (urban-* export standard). */
