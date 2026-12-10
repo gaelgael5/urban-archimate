@@ -14,6 +14,16 @@ import EditingModule from './editing-module.ts';
 import ImportCropModule from './import-crop-module.ts';
 import { makeResizablePanel } from './resize.ts';
 import { ContextMenu, type ContextMenuEntry } from './context-menu.ts';
+import { Notice } from './notice.ts';
+import {
+  clipOf,
+  hasClip,
+  readClip,
+  writeClip,
+  type Clip,
+  type ClipRelation
+} from './clipboard.ts';
+import { absorbPasteTypes, checkPasteResult, reportLines } from './paste.ts';
 
 import {
   clampLargeur,
@@ -36,6 +46,7 @@ import type {
   ModelView,
   ObjectKey,
   ObjectMatch,
+  PasteReport,
   SaveResult,
   ToolGroup
 } from '../contract/types.ts';
@@ -75,6 +86,7 @@ import { saveGraphics } from './save-graphics.ts';
 
 import {
   absorbDropResult,
+  findConnectionOfKey,
   findNodeOfKey,
   placeElement,
   placeExistingRelation,
@@ -94,6 +106,25 @@ import {
   schemasOf,
   translateObject
 } from '../rules/engine.ts';
+
+/** The command a paste runs in (one undo step). */
+const PASTE_COMMAND = 'urban.paste';
+
+/** An object a paste must place, with the kind the copy saw. */
+interface PasteWanted {
+  relation: boolean;
+  label: string;
+}
+
+/** Where a copied node ended up, and how far it moved from its copy. */
+interface PastePlacement {
+  shape: any;
+  dx: number;
+  dy: number;
+
+  /** Placed by this paste (not found already in the view). */
+  pasted: boolean;
+}
 
 export interface EditorOptions {
 
@@ -174,6 +205,9 @@ export class UrbanArchimateEditor {
   private _gridEnabled = true;
   private _viewTabs: ViewTabs | null = null;
   private _contextMenu: ContextMenu;
+  private _notice: Notice;
+  private _pointer: { clientX: number, clientY: number } | null = null;
+  private _menuPoint: { x: number, y: number } | null = null;
   private _canvasHost: HTMLElement;
   private _resizeObserver: ResizeObserver | null = null;
   private _armedTool: ArmedTool | null = null;
@@ -205,6 +239,15 @@ export class UrbanArchimateEditor {
     this._canvasHost.addEventListener('pointerdown', () => {
       focusParPointeur = true;
     }, true);
+
+    // a paste from the keyboard goes under the pointer while the
+    // pointer is over the drawing
+    this._canvasHost.addEventListener('pointermove', (event) => {
+      this._pointer = { clientX: event.clientX, clientY: event.clientY };
+    });
+    this._canvasHost.addEventListener('pointerleave', () => {
+      this._pointer = null;
+    });
     this._canvasHost.addEventListener('focusin', () => {
       this._canvasHost.classList.toggle(
         'ua-canvas-focus-souris', focusParPointeur);
@@ -487,9 +530,17 @@ export class UrbanArchimateEditor {
       restoreFocus: () => this._viewer.get('canvas').focus()
     });
 
-    this._bindSelectAllGestures(eventBus);
+    this._notice = new Notice(this._canvasHost);
+
+    this._bindMenuGestures(eventBus);
 
     if (!this._readOnly) {
+      // a paste is one command: every shape, connection and label it
+      // creates is nested in it, so one undo removes the whole paste
+      this._viewer.get('commandStack').register(PASTE_COMMAND, {
+        preExecute: (context: { run: () => void }) => context.run()
+      });
+
       eventBus.on('commandStack.changed', () => {
         if (!this._importing) {
           this._emit('changed', { scope: 'graphics' });
@@ -533,6 +584,10 @@ export class UrbanArchimateEditor {
     const moddle = this._viewer._moddle;
 
     const built = buildModdleModel(moddle, model, ir);
+
+    // the menu and the last message belong to the previous model
+    this._contextMenu.close();
+    this._notice.hide();
 
     this._importing = true;
     try {
@@ -590,8 +645,10 @@ export class UrbanArchimateEditor {
       throw new Error(`vue inconnue : ${ vueId }`);
     }
 
-    // the menu acts on the displayed view: it does not outlive it
+    // the menu and the last message act on the displayed view: they
+    // do not outlive it
     this._contextMenu.close();
+    this._notice.hide();
 
     this._importing = true;
     try {
@@ -1607,20 +1664,40 @@ export class UrbanArchimateEditor {
   }
 
   /**
-   * Ctrl + A (Cmd + A on macOS) and the context menu of the drawing,
-   * in edit and read-only modes alike.
+   * Ctrl + A, Ctrl + C, Ctrl + V (Cmd on macOS) and the context menu
+   * of the drawing, in edit and read-only modes alike (paste does
+   * nothing in read-only mode).
    */
-  private _bindSelectAllGestures(eventBus: any): void {
+  private _bindMenuGestures(eventBus: any): void {
     const keyboard = this._viewer.get('keyboard', false);
 
     // the keyboard only listens while the drawing has the focus: in a
-    // text field, Ctrl + A keeps selecting the text. Runs ahead of the
-    // inherited binding (priority 1000), which also selected labels.
+    // text field (direct editing, property grid, host field), the
+    // shortcuts keep their native effect on the text. Runs ahead of
+    // the inherited bindings (priority 1000).
     keyboard?.addListener(2000, (context: any) => {
       const event = context.keyEvent;
 
-      if (keyboard.isCmd(event) && keyboard.isKey([ 'a', 'A' ], event)) {
+      if (!keyboard.isCmd(event)) {
+        return;
+      }
+
+      if (keyboard.isKey([ 'a', 'A' ], event)) {
         this.selectAll();
+
+        return true;
+      }
+
+      if (keyboard.isKey([ 'c', 'C' ], event)) {
+        this.copy();
+
+        return true;
+      }
+
+      if (keyboard.isKey([ 'v', 'V' ], event)) {
+        if (this.canPaste()) {
+          this._pasteGesture(this._pointerPoint());
+        }
 
         return true;
       }
@@ -1675,23 +1752,616 @@ export class UrbanArchimateEditor {
       selection.select(target);
     }
 
+    // « Coller » puts the top-left corner of the group where the menu
+    // was asked
+    this._menuPoint = this._diagramPositionOf(original);
+
     this._contextMenu.open(
       this._contextMenuEntries(), original.clientX, original.clientY);
   }
 
   /** Entries of the context menu, computed each time it opens. */
   private _contextMenuEntries(): ContextMenuEntry[] {
+    const mac = isMac();
+    const selection = this._viewer.get('selection');
+
     return [
+      {
+        id: 'copy',
+        label: 'Copier',
+        shortcut: mac ? '⌘ C' : 'Ctrl + C',
+        disabled: !selection.get().length,
+        run: () => {
+          this.copy();
+        }
+      },
+      {
+        id: 'paste',
+        label: 'Coller',
+        shortcut: mac ? '⌘ V' : 'Ctrl + V',
+        disabled: !this.canPaste(),
+        run: () => {
+          this._pasteGesture(this._menuPoint);
+        }
+      },
       {
         id: 'select-all',
         label: 'Tout sélectionner',
-        shortcut: isMac() ? '⌘ A' : 'Ctrl + A',
+        shortcut: mac ? '⌘ A' : 'Ctrl + A',
         disabled: !this._selectableElements().length,
         run: () => {
           this.selectAll();
         }
       }
     ];
+  }
+
+  // -------------------------------------------------------------------------
+  // Copy and paste
+  // -------------------------------------------------------------------------
+
+  /**
+   * Keeps the selection of the displayed view for a paste — in this
+   * view, another view, or another model of the page: Ctrl + C (Cmd +
+   * C on macOS) and the « Copier » entry of the context menu. Kept:
+   * the selected elements, notes and frames with what is drawn in
+   * them, the selected relations, and the relations between two
+   * copied elements; for each, its key (the data is read again at
+   * paste time), its size, its place in the group and its nesting.
+   *
+   * Returns how many objects were copied and emits `copy`; 0, without
+   * event, when nothing is selected (the previous copy stays). Works
+   * in read-only mode. Neither the model nor the drawing change; the
+   * system clipboard is never written.
+   */
+  copy(): number {
+    if (!this._hydrated || !this._built) {
+      return 0;
+    }
+
+    const selected = this._viewer.get('selection').get();
+
+    if (!selected.length) {
+      return 0;
+    }
+
+    const clip = clipOf(selected, viewElementsOf(this._viewer));
+    const count = clip.nodes.length + clip.relations.length;
+
+    if (!count) {
+      return 0;
+    }
+
+    writeClip(clip);
+    this._emit('copy', { count });
+
+    return count;
+  }
+
+  /**
+   * Whether `paste()` would paste: something was copied on the page,
+   * a model is loaded, and the editor is not read-only.
+   */
+  canPaste(): boolean {
+    return !this._readOnly && !!this._hydrated && !!this._built &&
+      !!this._currentVue && hasClip();
+  }
+
+  /**
+   * Pastes what was copied into the displayed view, as ONE operation
+   * (one undo, one `changed` event): Ctrl + V (Cmd + V on macOS) and
+   * the « Coller » entry of the context menu. The pasted elements and
+   * relations are the SAME objects (same keys), never duplicates;
+   * notes and frames are pasted as new ones, with their text.
+   *
+   * `position`: where the top-left corner of the group goes, in the
+   * coordinates of the drawing (those of the graphics file). Without
+   * it, under the pointer when the pointer is over the drawing,
+   * otherwise centered in the visible part. The group keeps its
+   * relative positions, its sizes and its nesting (kept when the
+   * parent is pasted too, or already in the view).
+   *
+   * The `paste` delegate decides what may be placed, and gives the
+   * current data; without it, only the objects already loaded are
+   * placed. An element the view already places is not placed twice:
+   * the pasted relations connect to it. A relation is placed only
+   * when both its ends are in the view after the paste.
+   *
+   * Resolves to the report — also emitted as `paste` and shown in a
+   * message; to null, doing nothing, when nothing was copied, in
+   * read-only mode, without model, or while a placement is under
+   * way. A failing delegate, or a wrong answer, rejects (shown in the
+   * message too): nothing is placed.
+   */
+  async paste(position?: { x: number, y: number }): Promise<PasteReport | null> {
+    if (position !== undefined && (!position ||
+        !Number.isFinite(position.x) || !Number.isFinite(position.y))) {
+      throw new TypeError(
+        'paste : la position doit être { x, y }, en coordonnées du dessin');
+    }
+
+    const clip = readClip();
+
+    if (!clip || !this.canPaste() || this._placing) {
+      return null;
+    }
+
+    return this._paste(clip, this._pastePoint(clip, position || this._pointerPoint()));
+  }
+
+  /** A paste asked by a gesture: a failure is shown, not thrown. */
+  private _pasteGesture(point: { x: number, y: number } | null): void {
+    const clip = readClip();
+
+    if (!clip || !this.canPaste() || this._placing) {
+      return;
+    }
+
+    this._paste(clip, this._pastePoint(clip, point)).catch(() => {
+      // already shown in the message
+    });
+  }
+
+  /** Diagram position of the pointer, while it is over the drawing. */
+  private _pointerPoint(): { x: number, y: number } | null {
+    return this._pointer ? this._diagramPositionOf(this._pointer) : null;
+  }
+
+  /**
+   * Top-left corner of a pasted group: the given point, or the group
+   * centered in the visible part of the drawing.
+   */
+  private _pastePoint(
+      clip: Clip,
+      point: { x: number, y: number } | null
+  ): { x: number, y: number } {
+
+    if (point) {
+      return point;
+    }
+
+    const viewbox = this._viewer.get('canvas').viewbox();
+
+    return {
+      x: viewbox.x + (viewbox.width - clip.width) / 2,
+      y: viewbox.y + (viewbox.height - clip.height) / 2
+    };
+  }
+
+  private async _paste(
+      clip: Clip,
+      origin: { x: number, y: number }
+  ): Promise<PasteReport> {
+
+    const hydrated = this._hydrated!;
+    const context = this._placementContext();
+    const { view } = context;
+    const vueId = context.vue.id;
+
+    // the host may answer after the user moved on: nothing is pasted
+    // into another view or another model than the one asked
+    const guard = () => {
+      if (this._hydrated !== hydrated || this._currentVue?.id !== vueId ||
+          this._built?.viewsByVueId.get(vueId) !== view) {
+        throw new Error(
+          'la vue affichée a changé pendant le collage : rien n\'a été collé');
+      }
+    };
+
+    const report: PasteReport = {
+      vueId,
+      placed: [],
+      notes: 0,
+      frames: 0,
+      alreadyInView: [],
+      refused: [],
+      skipped: []
+    };
+
+    // what the view already places is not placed a second time
+    const there = new Set<ObjectKey>();
+
+    for (const node of clip.nodes) {
+      if (node.key && findNodeOfKey(view, node.key)) {
+        there.add(node.key);
+      }
+    }
+
+    for (const relation of clip.relations) {
+      if (findConnectionOfKey(view, relation.key)) {
+        there.add(relation.key);
+      }
+    }
+
+    report.alreadyInView = [ ...there ];
+
+    // the objects to place, each once, with the kind the copy saw
+    const wanted = new Map<ObjectKey, PasteWanted>();
+
+    for (const node of clip.nodes) {
+      if (node.key && !there.has(node.key) && !wanted.has(node.key)) {
+        wanted.set(node.key, { relation: false, label: node.label });
+      }
+    }
+
+    for (const relation of clip.relations) {
+      if (!there.has(relation.key) && !wanted.has(relation.key)) {
+        wanted.set(relation.key, { relation: true, label: relation.label });
+      }
+    }
+
+    this._placing = true;
+
+    try {
+      const accepted = await this._pasteObjects(wanted, report, guard);
+
+      guard();
+
+      this._placePaste(clip, origin, accepted, there, report);
+    } catch (error) {
+      this._notice.show([ String((error as Error).message || error) ], { error: true });
+
+      throw error;
+    } finally {
+      this._placing = false;
+      this._toolbox?.setBusy(false);
+    }
+
+    this._notice.show(reportLines(report), {
+      persistent: report.refused.length + report.skipped.length > 0
+    });
+
+    this._emit('paste', report);
+
+    return report;
+  }
+
+  /**
+   * The data of the objects to place: asked to the host (`paste`
+   * delegate) in one call, or read from the loaded model. Refused and
+   * left-aside objects go to the report.
+   */
+  private async _pasteObjects(
+      wanted: Map<ObjectKey, PasteWanted>,
+      report: PasteReport,
+      guard: () => void
+  ): Promise<Map<ObjectKey, CartographyObject>> {
+
+    const accepted = new Map<ObjectKey, CartographyObject>();
+
+    const skip = (key: ObjectKey, reason: string) => {
+      report.skipped.push({ key, label: wanted.get(key)!.label, reason });
+    };
+
+    if (!wanted.size) {
+      return accepted;
+    }
+
+    if (!this._delegates.paste) {
+      // no delegate: the objects already loaded, no viewpoint check
+      for (const [ key, { relation } ] of wanted) {
+        const objet = this._liveObject(key);
+        const problem = objet
+          ? this._pasteProblem(objet, relation)
+          : 'absent du modèle chargé';
+
+        if (problem) {
+          skip(key, problem);
+        } else {
+          accepted.set(key, objet!);
+        }
+      }
+
+      return accepted;
+    }
+
+    this._toolbox?.setBusy(true);
+
+    const result = checkPasteResult(
+      await this._delegates.paste([ ...wanted.keys() ], this._toolboxContext()));
+
+    guard();
+
+    const hydrated = this._hydrated!;
+
+    absorbPasteTypes(hydrated, result);
+
+    const refused = new Set<ObjectKey>();
+
+    for (const refusal of result.refused || []) {
+      if (wanted.has(refusal.key) && !refused.has(refusal.key)) {
+        refused.add(refusal.key);
+        report.refused.push({
+          key: refusal.key,
+          label: wanted.get(refusal.key)!.label,
+          reason: refusal.reason
+        });
+      }
+    }
+
+    // keys that were not asked are ignored; the first answer counts
+    const returned = new Map<ObjectKey, { chemin: string, data: CartographyObject }>();
+
+    for (const ref of result.objects) {
+      const key = ref.data.cle;
+
+      if (wanted.has(key) && !refused.has(key) && !returned.has(key)) {
+        returned.set(key, { chemin: ref.chemin, data: structuredClone(ref.data) });
+      }
+    }
+
+    const documents = hydrated.documents || (hydrated.documents = []);
+
+    for (const [ key, { relation } ] of wanted) {
+      if (refused.has(key)) {
+        continue;
+      }
+
+      const ref = returned.get(key);
+
+      if (!ref) {
+        skip(key, 'l\'hôte ne l\'a pas rendu');
+        continue;
+      }
+
+      const problem = this._pasteProblem(ref.data, relation);
+
+      if (problem) {
+        skip(key, problem);
+        continue;
+      }
+
+      if (documents.some((doc) => doc.data && doc.data.cle === key)) {
+        // a loaded object: the host's data replaces it, and every
+        // drawing of it follows (the pasted one is drawn from it)
+        try {
+          this.updateObject(ref.data);
+        } catch (error) {
+          skip(key, String((error as Error).message || error));
+          continue;
+        }
+      } else {
+        documents.push(ref);
+      }
+
+      accepted.set(key, ref.data);
+    }
+
+    return accepted;
+  }
+
+  /** Why an object cannot be pasted as copied, or null. */
+  private _pasteProblem(objet: CartographyObject, relation: boolean): string | null {
+    const isRelation = !!(objet.source && objet.cible);
+
+    if (relation && !isRelation) {
+      return 'ce n\'est plus une relation';
+    }
+
+    if (!relation && isRelation) {
+      return 'ce n\'est plus un élément';
+    }
+
+    // the rules must translate it, or placing it would fail midway
+    try {
+      translateObject(objet, isRelation,
+        indexRules(this._hydrated!.regles.data), schemasOf(this._hydrated!));
+    } catch (error) {
+      return String((error as Error).message || error);
+    }
+
+    return null;
+  }
+
+  /**
+   * Places the clip in the displayed view, in ONE command (one undo,
+   * one `changed`), then selects what was pasted. Nothing that can
+   * fail is left for the command: every check is done before.
+   */
+  private _placePaste(
+      clip: Clip,
+      origin: { x: number, y: number },
+      accepted: Map<ObjectKey, CartographyObject>,
+      there: Set<ObjectKey>,
+      report: PasteReport
+  ): void {
+
+    const context = this._placementContext();
+    const { view } = context;
+    const registry = this._viewer.get('elementRegistry');
+
+    const shapeOfKey = (key: ObjectKey) => {
+      const node = findNodeOfKey(view, key);
+
+      return node ? registry.get(node.id) : null;
+    };
+
+    const nameOfKey = (key: ObjectKey) =>
+      clip.nodes.find((node) => node.key === key)?.label ||
+      this._viewer._elementsById?.[ archimateIdOf(key) ]?.name ||
+      key;
+
+    // elements placed by this paste: accepted (and not there yet)
+    const pasted = new Set(clip.nodes
+      .filter((node) => node.key && accepted.has(node.key))
+      .map((node) => node.key!));
+
+    // a relation is placed only with both ends in the view afterwards
+    const relations: { relation: ClipRelation, objet: CartographyObject }[] = [];
+
+    for (const relation of clip.relations) {
+      const objet = accepted.get(relation.key);
+
+      if (!objet) {
+        continue;
+      }
+
+      const missing = [ ...new Set([ objet.source!, objet.cible! ]) ]
+        .filter((end) => !pasted.has(end) && !findNodeOfKey(view, end))
+        .map((end) => `« ${ nameOfKey(end) } »`);
+
+      if (missing.length) {
+        report.skipped.push({
+          key: relation.key,
+          label: relation.label,
+          reason: missing.length > 1
+            ? `ses extrémités ${ missing.join(' et ') } ne sont pas dans la vue`
+            : `son extrémité ${ missing[ 0 ] } n'est pas dans la vue`
+        });
+        continue;
+      }
+
+      relations.push({ relation, objet });
+    }
+
+    const viewOnly = clip.nodes.some((node) => node.kind !== 'element');
+
+    if (!pasted.size && !viewOnly && !relations.length) {
+      return; // nothing to place: no command, no undo step, no event
+    }
+
+    const created: any[] = [];
+
+    const left = Math.round(origin.x);
+    const top = Math.round(origin.y);
+
+    this._viewer.get('commandStack').execute(PASTE_COMMAND, { run: () => {
+
+      // where each copied node ended up: its shape, and how far it
+      // moved from its copied place (the nodes drawn in it move alike)
+      const resolved: (PastePlacement | null)[] = [];
+      const byKey = new Map<ObjectKey, PastePlacement>();
+
+      clip.nodes.forEach((node, index) => {
+        let host: any;
+        let dx = left;
+        let dy = top;
+
+        const copiedParent = node.parent !== undefined ? resolved[ node.parent ] : null;
+
+        if (copiedParent) {
+          ({ shape: host, dx, dy } = copiedParent);
+        } else if (node.outerParent) {
+          const outer = shapeOfKey(node.outerParent.key);
+
+          if (outer) {
+            host = outer;
+            dx = outer.x - node.outerParent.x;
+            dy = outer.y - node.outerParent.y;
+          }
+        }
+
+        const existing = (shape: any): PastePlacement | null => shape
+          ? { shape, dx: shape.x - node.x, dy: shape.y - node.y, pasted: false }
+          : null;
+
+        if (node.kind === 'element') {
+          const key = node.key!;
+
+          if (byKey.has(key)) {
+            resolved[ index ] = existing(byKey.get(key)!.shape);
+            return;
+          }
+
+          if (there.has(key)) {
+            resolved[ index ] = existing(shapeOfKey(key));
+            return;
+          }
+
+          const objet = accepted.get(key);
+
+          if (!objet) {
+            resolved[ index ] = null;
+            return;
+          }
+        }
+
+        const options = { size: { width: node.width, height: node.height }, host };
+
+        // createShape takes the center
+        const center = {
+          x: node.x + dx + Math.round(node.width / 2),
+          y: node.y + dy + Math.round(node.height / 2)
+        };
+
+        let shape;
+
+        if (node.kind === 'element') {
+          shape = placeElement(context, accepted.get(node.key!)!, center, options);
+          report.placed.push(node.key!);
+        } else if (node.kind === 'note') {
+          shape = placeNote(context, center, node.label, options);
+          report.notes++;
+        } else {
+          shape = placeFrame(context, center, node.label, options);
+          report.frames++;
+        }
+
+        const placement = { shape, dx, dy, pasted: true };
+
+        resolved[ index ] = placement;
+        created.push(shape);
+
+        if (node.key) {
+          byKey.set(node.key, placement);
+        }
+      });
+
+      const modeling = this._viewer.get('modeling');
+      const docking = this._viewer.get('connectionDocking', false);
+
+      const middle = (shape: any) => ({
+        x: shape.x + shape.width / 2,
+        y: shape.y + shape.height / 2
+      });
+
+      for (const { relation, objet } of relations) {
+        const connection = placeExistingRelation(context, objet);
+
+        const source = relation.sourceNode !== undefined ? resolved[ relation.sourceNode ] : null;
+        const target = relation.targetNode !== undefined ? resolved[ relation.targetNode ] : null;
+
+        // both ends pasted together, by the same move: the line keeps
+        // its copied path, and its labels their place along it
+        if (source && target && source.pasted && target.pasted &&
+            source.dx === target.dx && source.dy === target.dy &&
+            connection.source === source.shape && connection.target === target.shape) {
+
+          if (relation.bendpoints.length && docking) {
+            const waypoints = [
+              middle(connection.source),
+              ...relation.bendpoints.map((point) => ({
+                x: point.x + source.dx,
+                y: point.y + source.dy
+              })),
+              middle(connection.target)
+            ];
+
+            modeling.updateWaypoints(connection, docking.getCroppedWaypoints({
+              type: connection.type,
+              businessObject: connection.businessObject,
+              source: connection.source,
+              target: connection.target,
+              waypoints
+            }));
+          }
+
+          if (relation.labels) {
+            connection.businessObject.uaLabels = structuredClone(relation.labels);
+          }
+        }
+
+        this._addLabelsTo(connection);
+
+        created.push(connection);
+        report.placed.push(relation.key);
+      }
+    } });
+
+    // what was pasted becomes the selection
+    if (created.length) {
+      this._viewer.get('selection').select(created);
+    }
   }
 
   /**
@@ -1933,6 +2603,7 @@ export class UrbanArchimateEditor {
     this._grid?.destroy();
     this._viewTabs?.destroy();
     this._contextMenu.destroy();
+    this._notice.destroy();
     this._listeners.clear();
   }
 

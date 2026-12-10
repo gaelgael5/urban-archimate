@@ -3,6 +3,50 @@
 Versionnage sémantique. Le paquet est publié sur PyPI
 (`pip install urban-archimate==x.y.z`) à chaque étiquette `vx.y.z`.
 
+## 0.8.0 — 10 décembre 2026
+
+- **Copier et coller d'une vue à l'autre : Ctrl + C / Ctrl + V (Cmd
+  sur macOS) et les entrées « Copier » et « Coller » du menu du clic
+  droit.** Coller pose **les mêmes objets** (mêmes clés), jamais des
+  doublons : le composant ne crée toujours aucun objet de l'hôte.
+  - Copier retient les éléments, notes et cadres sélectionnés avec ce
+    qui est dessiné dedans, les relations sélectionnées et celles dont
+    les deux extrémités sont copiées : la clé de chacun (les données
+    sont relues au collage), sa taille, sa place et son imbrication.
+    Ce qui est copié est gardé au niveau de la page : il survit à un
+    changement de vue, à l'élément recréé par l'hôte et au chargement
+    d'un autre modèle. Le presse-papiers du système n'est pas utilisé.
+    Copier marche en lecture seule.
+  - Coller pose dans la vue affichée, en une seule opération : une
+    annulation retire tout, `changed` part une fois. Au clavier, sous
+    le pointeur (sinon au centre de la partie visible) ; par le menu,
+    au point du clic droit. Positions relatives, tailles, imbrications,
+    coudes des relations et place de leurs étiquettes sont gardés. Un
+    élément déjà dans la vue n'y est pas posé une seconde fois (les
+    relations se branchent sur lui) ; une relation sans ses deux
+    extrémités dans la vue est laissée de côté ; notes et cadres sont
+    collés comme de nouveaux. Les relations collées ne vont jamais
+    dans `nouvellesRelations`.
+  - Le composant dit ce qu'il a fait dans un message en bas à gauche
+    du dessin (objets collés, déjà dans la vue, refusés, laissés de
+    côté, chacun nommé avec sa raison).
+- **Nouveau délégué facultatif `paste(keys, context)`** : appelé une
+  fois par collage, avec les clés à poser et la vue cible (comme
+  `toolbox`), il rend `{ objects, schemas?, rules?, refused? }` — les
+  objets acceptés avec leurs données actuelles et les refus avec leur
+  raison (point de vue, objet supprimé…). **Sans ce délégué, le
+  collage ne pose que les objets déjà chargés dans le modèle, sans
+  contrôle de point de vue** : un hôte existant continue de marcher.
+- **`copy()`, `paste(position?)` et `canPaste()`**, sur l'élément et
+  la façade, et les événements **`copy`** (`{ count }`) et **`paste`**
+  (le compte rendu `PasteReport`).
+- Types publics : `PasteResult`, `PasteRefusal`, `PasteReport`,
+  `PasteIssue`, `CopyEvent`. Les nouveaux champs sont en anglais,
+  comme `count`.
+- Page de démonstration : boutons « Copier » et « Coller », une vue
+  « Brouillon » vide où coller, et un délégué `paste` qui refuse le
+  serveur dans la vue métier.
+
 ## 0.7.0 — 10 décembre 2026
 
 - **Tout sélectionner : Ctrl + A (Cmd + A sur macOS).** Quand le

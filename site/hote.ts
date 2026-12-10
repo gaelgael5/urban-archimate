@@ -2,8 +2,8 @@
  * The DEMONSTRATION HOST: what Ossie-studio will be for the
  * component, played here by a static page. It owns the files
  * (objects, types, rules, models, graphics), hydrates a model,
- * provides the toolbox and answers the drop and allowedRelations
- * delegates. The component itself never touches these files.
+ * provides the toolbox and answers the drop, allowedRelations and
+ * paste delegates. The component itself never touches these files.
  */
 
 import { load as parseYaml } from 'js-yaml';
@@ -15,6 +15,9 @@ import type {
   DropResult,
   HydratedModel,
   Model,
+  PasteResult,
+  RuleBlock,
+  ToolboxContext,
   ToolGroup,
   TypeSchema
 } from '../src/contract/types.ts';
@@ -233,11 +236,63 @@ export function allowedRelations(
   });
 }
 
+// --- paste delegate ---------------------------------------------------
+
+/**
+ * Types each viewpoint of the demo refuses (the host's own rule): the
+ * business process view takes no technology. A view without viewpoint
+ * takes everything.
+ */
+const REFUSES_PAR_POINT_DE_VUE: Record<string, string[]> = {
+  'business-process-cooperation': [ 'serveur' ]
+};
+
+/**
+ * The host decides what a paste places: the objects still in its space,
+ * with their current data, unless the viewpoint of the view refuses
+ * their type.
+ */
+export function paste(keys: string[], context: ToolboxContext): PasteResult {
+  const objects = allObjects();
+  const refuses = REFUSES_PAR_POINT_DE_VUE[ context.pointDeVue || '' ] || [];
+
+  const regles = read<{ elements?: RuleBlock[], relationships?: RuleBlock[] }>(
+    'cartographie/regles/standard.rules.yaml');
+
+  const result: Required<PasteResult> = {
+    objects: [],
+    schemas: [],
+    rules: { elements: regles.elements, relationships: regles.relationships },
+    refused: []
+  };
+
+  for (const key of keys) {
+    const objet = objects.get(key);
+
+    if (!objet) {
+      result.refused.push({ key, reason: 'objet supprimé depuis la copie' });
+    } else if (refuses.includes(objet.data.type)) {
+      result.refused.push({ key, reason: 'type interdit par le point de vue de la vue' });
+    } else {
+      result.objects.push(objet);
+
+      const chemin = typePathOf(objet.data.type);
+
+      if (!result.schemas.some((schema) => schema.chemin === chemin)) {
+        result.schemas.push({ chemin, data: read<TypeSchema>(chemin) });
+      }
+    }
+  }
+
+  return result;
+}
+
 /** The delegates handed to the component. */
 export function delegates(): Delegates {
   return {
     toolbox: () => toolbox(),
     drop: (cle) => drop(cle),
-    allowedRelations: (s, c) => allowedRelations(s, c)
+    allowedRelations: (s, c) => allowedRelations(s, c),
+    paste: (keys, context) => paste(keys, context)
   };
 }

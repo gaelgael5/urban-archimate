@@ -27,6 +27,8 @@ const lectureSeule = document.getElementById('lecture-seule') as HTMLInputElemen
 const boutonEnregistrer = document.getElementById('bouton-enregistrer')!;
 const boutonToutSelectionner = document.getElementById('bouton-tout-selectionner')!;
 const compteSelection = document.getElementById('compte-selection')!;
+const boutonCopier = document.getElementById('bouton-copier')!;
+const boutonColler = document.getElementById('bouton-coller') as HTMLButtonElement;
 const exports = document.getElementById('exports')!;
 const sorties = document.getElementById('sorties')!;
 const sortieModele = document.getElementById('sortie-modele')!;
@@ -122,6 +124,30 @@ editeur.getExportCapabilities().then((capacites) => {
 boutonToutSelectionner.addEventListener('click', () => {
   editeur.selectAll();
 });
+
+// copier et coller depuis l'hôte : les mêmes gestes que Ctrl + C et
+// Ctrl + V (⌘ sur Mac) et que le menu du clic droit. Ce qui est copié
+// reste au niveau de la page : on peut changer de vue (« Brouillon »)
+// ou de modèle avant de coller. Le délégué paste de l'hôte décide de ce
+// qui peut être posé (voir hote.ts).
+boutonCopier.addEventListener('click', () => {
+  editeur.copy();
+});
+
+boutonColler.addEventListener('click', () => {
+  editeur.paste().catch(() => {
+    // le composant affiche lui-même l'erreur
+  });
+});
+
+// « Coller » grisé tant que rien n'est copié, et en lecture seule
+const majColler = () => {
+  boutonColler.disabled = !editeur.canPaste();
+};
+
+for (const evenement of [ 'copy', 'paste', 'import-done', 'vue-changed' ]) {
+  editeur.addEventListener(evenement, majColler);
+}
 
 // l'événement selection porte toute la sélection et son nombre (count)
 editeur.addEventListener('selection', (event) => {

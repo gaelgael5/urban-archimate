@@ -7,9 +7,10 @@
  *   pierce the shadow boundary: interface and notation palette (layer
  *   colors, strokes, labels — read when the editor is created);
  * - same contract as the `UrbanArchimateEditor` facade: `delegates`,
- *   `loadModel`, `save`, `exportExchange`, view management, and the
- *   `changed` / `selection` / `vue-changed` / `import-done` events
- *   (CustomEvent, payload in `detail`).
+ *   `loadModel`, `save`, `exportExchange`, view management, copy and
+ *   paste, and the `changed` / `selection` / `vue-changed` /
+ *   `import-done` / `copy` / `paste` events (CustomEvent, payload in
+ *   `detail`).
  */
 
 import type {
@@ -18,6 +19,7 @@ import type {
   HydratedModel,
   ObjectKey,
   ObjectMatch,
+  PasteReport,
   SaveResult
 } from '../contract/types.ts';
 
@@ -94,7 +96,7 @@ export class UrbanArchimateElement extends HTMLElement {
     }
   }
 
-  /** The host delegates (toolbox, drop, allowedRelations, connect, search). */
+  /** The host delegates (toolbox, drop, allowedRelations, connect, search, paste). */
   get delegates(): Delegates {
     return this._delegates;
   }
@@ -258,6 +260,38 @@ export class UrbanArchimateElement extends HTMLElement {
   }
 
   /**
+   * Keeps the selection of the displayed view for a paste, like
+   * Ctrl + C (see `UrbanArchimateEditor.copy`); the copy is kept at
+   * page level: it survives a view change, the element being
+   * recreated, and another model being loaded. Returns how many
+   * objects were copied: 0 when nothing is selected, no model is
+   * loaded or the element was never put in the page.
+   */
+  copy(): number {
+    return this._editor ? this._editor.copy() : 0;
+  }
+
+  /**
+   * Whether `paste()` would paste: something was copied on the page,
+   * a model is loaded and the element is not read-only (to grey out a
+   * paste button of the host).
+   */
+  canPaste(): boolean {
+    return this._editor ? this._editor.canPaste() : false;
+  }
+
+  /**
+   * Pastes what was copied into the displayed view, like Ctrl + V
+   * (see `UrbanArchimateEditor.paste`): the same objects, never
+   * duplicates. `position`: top-left corner of the group, in drawing
+   * coordinates. Resolves to the report (also the `paste` event), or
+   * to null when nothing is pasted.
+   */
+  async paste(position?: { x: number, y: number }): Promise<PasteReport | null> {
+    return this._editor ? this._editor.paste(position) : null;
+  }
+
+  /**
    * Selects the object of the given key on the diagram (see
    * `UrbanArchimateEditor.select`). Resolves to false, changing
    * nothing, when no view places it, no model is loaded or the element
@@ -323,6 +357,8 @@ export class UrbanArchimateElement extends HTMLElement {
     this._editor.on('selection', (detail) => this._dispatch('selection', detail));
     this._editor.on('vue.changed', (detail) => this._dispatch('vue-changed', detail));
     this._editor.on('import.done', (detail) => this._dispatch('import-done', detail));
+    this._editor.on('copy', (detail) => this._dispatch('copy', detail));
+    this._editor.on('paste', (detail) => this._dispatch('paste', detail));
   }
 
   private _dispatch(type: string, detail: unknown): void {

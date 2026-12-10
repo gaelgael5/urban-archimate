@@ -42,6 +42,15 @@ de ces objets. Il ne touche jamais au disque : c'est l'hôte qui lit et
 - **Tout sélectionner** : Ctrl + A (⌘ A sur Mac) ou le menu du clic
   droit du composant sélectionnent tous les objets de la vue affichée ;
   `selectAll()` fait de même pour l'hôte.
+- **Copier et coller d'une vue à l'autre**, et d'un modèle à l'autre
+  dans la même page : Ctrl + C / Ctrl + V (⌘ sur Mac), le menu du clic
+  droit, ou `copy()` / `paste()`. Coller pose **les mêmes objets**
+  (mêmes clés), jamais des doublons, en une seule opération qu'on
+  annule d'un coup. Avec le délégué `paste`, l'hôte décide de ce qui
+  peut être posé dans la vue cible (point de vue, objets supprimés) et
+  en donne les données actuelles. **Sans lui, le collage ne pose que
+  les objets déjà chargés dans le modèle, sans contrôle de point de
+  vue.**
 - Lecture seule, thème par variables CSS (`--ua-*`).
 
 ## Installation et utilisation
@@ -51,7 +60,7 @@ embarque le JS construit, les types TypeScript du contrat, le JSON
 Schema du modèle hydraté et les notices de licence.
 
 ```bash
-pip install urban-archimate==0.7.0
+pip install urban-archimate==0.8.0
 ```
 
 ```python
