@@ -30,6 +30,13 @@ Versionnage sémantique. Le paquet est publié sur PyPI
   - Le composant dit ce qu'il a fait dans un message en bas à gauche
     du dessin (objets collés, déjà dans la vue, refusés, laissés de
     côté, chacun nommé avec sa raison).
+  - Les raccourcis (Ctrl + A, Ctrl + C, Ctrl + V) répondent dès que le
+    focus est dans le composant, plus seulement sur le dessin : sur un
+    onglet, un bouton de la boîte à outils ou du zoom. Un clic sur le
+    nom d'un onglet de vue donne le focus au dessin (il le laissait
+    nulle part) : Ctrl + V juste après un changement de vue colle, et
+    Ctrl + Z annule ce collage. Avec du texte sélectionné, Ctrl + C
+    copie ce texte.
 - **Nouveau délégué facultatif `paste(keys, context)`** : appelé une
   fois par collage, avec les clés à poser et la vue cible (comme
   `toolbox`), il rend `{ objects, schemas?, rules?, refused? }` — les

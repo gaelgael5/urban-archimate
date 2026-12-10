@@ -213,6 +213,8 @@ export class UrbanArchimateEditor {
   private _armedTool: ArmedTool | null = null;
   private _onEscape: ((event: KeyboardEvent) => void) | null = null;
   private _onTab: ((event: KeyboardEvent) => void) | null = null;
+  private _root: HTMLElement;
+  private _rootListeners: Array<[ string, EventListener, boolean ]> = [];
   private _toolboxTimer: ReturnType<typeof setTimeout> | null = null;
   private _toolboxSignature = '';
   private _placing = false;
@@ -231,14 +233,27 @@ export class UrbanArchimateEditor {
     this._canvasHost.style.flex = '1 1 auto';
     this._canvasHost.style.minHeight = '0';
 
+    this._root = root;
+
     // The drawing surface (the diagram-js svg) is focused by script on
     // mouse interactions, and the browser then counts it focus-visible:
     // the focus ring would show on every click. Track the input
     // modality ourselves: ring on keyboard focus only (WCAG 2.4.7).
+    // Any pointer in the component counts: a click on a view tab
+    // focuses the drawing too.
     let focusParPointeur = false;
-    this._canvasHost.addEventListener('pointerdown', () => {
+    this._listenOnRoot('pointerdown', () => {
       focusParPointeur = true;
     }, true);
+
+    // copy, paste and select all also answer while the focus is
+    // elsewhere in the component (a view tab, a toolbox or zoom button)
+    this._listenOnRoot('keydown', (event) => {
+      this._onComponentKeydown(event as KeyboardEvent);
+    });
+    this._listenOnRoot('click', () => {
+      this._focusDrawingAfterClick();
+    });
 
     // a paste from the keyboard goes under the pointer while the
     // pointer is over the drawing
@@ -1671,36 +1686,11 @@ export class UrbanArchimateEditor {
   private _bindMenuGestures(eventBus: any): void {
     const keyboard = this._viewer.get('keyboard', false);
 
-    // the keyboard only listens while the drawing has the focus: in a
-    // text field (direct editing, property grid, host field), the
-    // shortcuts keep their native effect on the text. Runs ahead of
-    // the inherited bindings (priority 1000).
+    // the drawing's keyboard only listens while the drawing has the
+    // focus; elsewhere in the component, _onComponentKeydown takes
+    // over. Runs ahead of the inherited bindings (priority 1000).
     keyboard?.addListener(2000, (context: any) => {
-      const event = context.keyEvent;
-
-      if (!keyboard.isCmd(event)) {
-        return;
-      }
-
-      if (keyboard.isKey([ 'a', 'A' ], event)) {
-        this.selectAll();
-
-        return true;
-      }
-
-      if (keyboard.isKey([ 'c', 'C' ], event)) {
-        this.copy();
-
-        return true;
-      }
-
-      if (keyboard.isKey([ 'v', 'V' ], event)) {
-        if (this.canPaste()) {
-          this._pasteGesture(this._pointerPoint());
-        }
-
-        return true;
-      }
+      return this._shortcut(context.keyEvent) || undefined;
     });
 
     eventBus.on('element.contextmenu', (event: any) => {
@@ -1722,6 +1712,82 @@ export class UrbanArchimateEditor {
     eventBus.on('canvas.viewbox.changing', () => {
       this._contextMenu.close();
     });
+  }
+
+  /**
+   * Ctrl + A, Ctrl + C, Ctrl + V (Cmd on macOS): true when the key was
+   * one of them, handled or not. With text selected on the page,
+   * Ctrl + C copies that text, natively.
+   */
+  private _shortcut(event: KeyboardEvent): boolean {
+    if (event.altKey || !(event.ctrlKey || event.metaKey)) {
+      return false;
+    }
+
+    const key = event.key.toLowerCase();
+
+    if (key === 'a') {
+      this.selectAll();
+
+      return true;
+    }
+
+    if (key === 'c') {
+      if (hasTextSelection(this._root)) {
+        return false;
+      }
+
+      this.copy();
+
+      return true;
+    }
+
+    if (key === 'v') {
+      if (this.canPaste()) {
+        this._pasteGesture(this._pointerPoint());
+      }
+
+      return true;
+    }
+
+    return false;
+  }
+
+  /**
+   * A key pressed while the focus is in the component but not on the
+   * drawing (a view tab, a toolbox or zoom button). The drawing marks
+   * the keys it handled itself; a text field keeps its native
+   * shortcuts.
+   */
+  private _onComponentKeydown(event: KeyboardEvent): void {
+    if (event.defaultPrevented || isTextField(event.composedPath()[ 0 ])) {
+      return;
+    }
+
+    if (this._shortcut(event)) {
+      event.preventDefault();
+    }
+  }
+
+  /**
+   * A click in the component on something that takes no focus (a view
+   * tab, the toolbox background, a closed message) leaves the focus
+   * nowhere: the drawing takes it, so that its shortcuts (copy, paste,
+   * undo…) answer. Not after selecting text, which stays copiable.
+   */
+  private _focusDrawingAfterClick(): void {
+    if (document.activeElement !== document.body ||
+        hasTextSelection(this._root)) {
+      return;
+    }
+
+    this._viewer.get('canvas').focus();
+  }
+
+  private _listenOnRoot(
+      type: string, listener: EventListener, capture = false): void {
+    this._root.addEventListener(type, listener, capture);
+    this._rootListeners.push([ type, listener, capture ]);
   }
 
   /**
@@ -2592,6 +2658,10 @@ export class UrbanArchimateEditor {
       window.removeEventListener('keydown', this._onTab);
       this._onTab = null;
     }
+    for (const [ type, listener, capture ] of this._rootListeners) {
+      this._root.removeEventListener(type, listener, capture);
+    }
+    this._rootListeners = [];
     if (this._toolboxTimer) {
       clearTimeout(this._toolboxTimer);
       this._toolboxTimer = null;
@@ -2628,6 +2698,34 @@ export const DIAGRAM_FONT_DEFAULT = '\'IBM Plex Sans\', system-ui, sans-serif';
  * component default.
  */
 /** Stable signature of a toolbox context (keys only). */
+const NON_TEXT_INPUTS = new Set([
+  'button', 'checkbox', 'color', 'file', 'image', 'radio', 'range',
+  'reset', 'submit'
+]);
+
+/** A field where Ctrl + A / C / V act on text. */
+function isTextField(target: EventTarget | undefined): boolean {
+  if (!(target instanceof HTMLElement)) {
+    return false;
+  }
+
+  if (target.isContentEditable ||
+      target instanceof HTMLTextAreaElement ||
+      target instanceof HTMLSelectElement) {
+    return true;
+  }
+
+  return target instanceof HTMLInputElement && !NON_TEXT_INPUTS.has(target.type);
+}
+
+/** Text selected on the page, in the component's shadow tree or not. */
+function hasTextSelection(element: HTMLElement): boolean {
+  const scope = element.getRootNode() as { getSelection?: () => Selection | null };
+  const selection = scope.getSelection?.() || document.getSelection();
+
+  return !!selection && !selection.isCollapsed && String(selection).trim() !== '';
+}
+
 function signatureOf(
     context: import('../contract/types.ts').ToolboxContext
 ): string {

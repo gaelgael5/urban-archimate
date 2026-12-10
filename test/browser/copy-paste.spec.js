@@ -921,3 +921,102 @@ describe('le menu du clic droit et la lecture seule (critères 10, 12)', () => {
     directEditing.cancel();
   });
 });
+
+describe('les raccourcis quand le focus n\'est pas sur le dessin', () => {
+
+  const tabLabelOf = (element, vueId) => element.shadowRoot
+    .querySelector(`.ua-vue-onglet[data-vue-id="${ vueId }"] .ua-vue-nom`);
+
+  function keydownOn(target, key, modifiers = { ctrlKey: true }) {
+    const event = new KeyboardEvent('keydown', {
+      key, bubbles: true, cancelable: true, composed: true, ...modifiers
+    });
+    target.dispatchEvent(event);
+
+    return event;
+  }
+
+  it('un clic sur un onglet donne le focus au dessin, sans anneau de focus : Ctrl + V y colle aussitôt', async () => {
+    const element = await shown();
+    press(element, 'a');
+    press(element, 'c');
+
+    // as after a click on something that takes no focus
+    element.shadowRoot.activeElement?.blur();
+
+    const label = tabLabelOf(element, 'VUE-2');
+    const changed = new Promise((resolve) =>
+      element.addEventListener('vue-changed', resolve, { once: true }));
+
+    label.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true, composed: true }));
+    label.click();
+    await changed;
+
+    expect(element.shadowRoot.activeElement).toBe(svgOf(element));
+    expect(element.shadowRoot.querySelector('.ua-canvas').classList
+      .contains('ua-canvas-focus-souris')).toBe(true);
+
+    const pasted = nextPaste(element);
+    keydownOn(element.shadowRoot.activeElement, 'v');
+    const report = await pasted;
+
+    expect(report.vueId).toBe('VUE-2');
+    expect(report.placed).toEqual([ 'EL-A', 'EL-B', 'REL-AB', 'REL-BC' ]);
+  });
+
+  it('focus sur un bouton du composant : Ctrl + V et Cmd + V collent, Ctrl + A sélectionne tout', async () => {
+    const element = await shown();
+    selectKeys(element, [ 'EL-A' ]);
+    element.copy();
+
+    await element.setCurrentVue('VUE-3');
+
+    const zoom = element.shadowRoot.querySelector('.ua-zoom-bouton');
+    zoom.focus();
+
+    let pasted = nextPaste(element);
+    expect(keydownOn(zoom, 'v').defaultPrevented).toBe(true);
+    expect((await pasted).placed).toEqual([ 'EL-A' ]);
+
+    pasted = nextPaste(element);
+    expect(keydownOn(zoom, 'v', { metaKey: true }).defaultPrevented).toBe(true);
+    expect((await pasted).alreadyInView).toEqual([ 'EL-A' ]);
+
+    selectionOf(element).select([]);
+    expect(keydownOn(zoom, 'a').defaultPrevented).toBe(true);
+    expect(selectionOf(element).get().length).toBeGreaterThan(0);
+  });
+
+  it('dans un champ du composant, ou avec du texte sélectionné, les raccourcis restent au texte', async () => {
+    const element = await shown();
+    selectKeys(element, [ 'EL-A' ]);
+    element.copy();
+
+    const copies = eventsOf(element, 'copy');
+    const pastes = eventsOf(element, 'paste');
+
+    // the name field of a new view
+    element.shadowRoot.querySelector('.ua-vue-ajouter').click();
+    const field = element.shadowRoot.querySelector('.ua-vue-ajout-formulaire input');
+
+    for (const key of [ 'a', 'c', 'v' ]) {
+      expect(keydownOn(field, key).defaultPrevented).toBe(false);
+    }
+
+    // text selected on a tab, focus on a button: Ctrl + C copies the text
+    const range = document.createRange();
+    range.selectNodeContents(tabLabelOf(element, 'VUE-1'));
+    document.getSelection().removeAllRanges();
+    document.getSelection().addRange(range);
+
+    const zoom = element.shadowRoot.querySelector('.ua-zoom-bouton');
+    zoom.focus();
+    expect(keydownOn(zoom, 'c').defaultPrevented).toBe(false);
+
+    document.getSelection().removeAllRanges();
+
+    await Promise.resolve();
+    expect(copies).toEqual([]);
+    expect(pastes).toEqual([]);
+  });
+});
