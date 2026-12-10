@@ -112,6 +112,51 @@ describe('contract — hydrated model validation', () => {
     expect(errors.some((e) => e.code === 'schema')).toBe(true);
   });
 
+  it('accepte un élément générique et un lien dessiné seulement (maquette)', () => {
+    const model = exampleModel();
+    const vue = model.vues[ 0 ];
+
+    vue.noeuds.push({ id: 'NG',
+      generique: { type: 'application', archimate: 'ApplicationComponent', nom: 'Futur outil' } });
+    vue.connexions.push({ id: 'CG', de: 'N1', vers: 'NG',
+      generique: { type: 'flux', archimate: 'Flow' } });
+
+    const { errors } = validateHydratedModel(model);
+    expect(errors).toEqual([]);
+  });
+
+  it('refuse un générique sans type ArchiMate, et une connexion à la fois relation et lien dessiné', () => {
+    const model = exampleModel();
+    const vue = model.vues[ 0 ];
+
+    vue.noeuds.push({ id: 'NG', generique: { type: 'application' } });
+    vue.connexions[ 0 ].generique = { type: 'flux', archimate: 'Flow' };
+
+    const { errors } = validateHydratedModel(model);
+    const schemaErrors = errors.filter((e) => e.code === 'schema');
+
+    expect(schemaErrors.length).toBeGreaterThan(0);
+  });
+
+  it('refuse une relation posée sur un élément générique, et un lien dessiné qui touche une note', () => {
+    const model = exampleModel();
+    const vue = model.vues[ 0 ];
+
+    vue.noeuds.push({ id: 'NG',
+      generique: { type: 'donnees', archimate: 'DataObject', nom: 'Commande' } });
+
+    // the relation REL-BOUTIQUE-ECRIT-COMMANDE now ends on the generic
+    vue.connexions[ 0 ].vers = 'NG';
+    vue.connexions.push({ id: 'CG', de: 'N4', vers: 'N1',
+      generique: { type: 'flux', archimate: 'Flow' } });
+
+    const { errors } = validateHydratedModel(model);
+    const codes = errors.map((e) => e.code);
+
+    expect(codes).toContain('connexion-relation-generique');
+    expect(codes).toContain('connexion-generique-extremite');
+  });
+
   it('accepte libelles (rangs >= 1) et x-etiquettes, refuse le rang 0 et les clés inconnues', () => {
     // la position d'une 2e étiquette déplacée, produite par le composant
     const valide = exampleModel();

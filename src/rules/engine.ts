@@ -85,6 +85,17 @@ export function archimateIdOf(cle: string): string {
   return `id-${ cle.toLowerCase() }`;
 }
 
+/**
+ * Identifier of the ArchiMate concept drawn by a generic element or a
+ * link drawn only (view-only: one per node or connection).
+ */
+export function genericIdOf(vueId: string, id: string): string {
+  return `id-generique-${ vueId.toLowerCase() }-${ id.toLowerCase() }`;
+}
+
+/** Property marking a generic concept in the exchange format. */
+export const GENERIC_PROPERTY = { id: 'propid-maquette', name: 'maquette', type: 'boolean' };
+
 /** Identifier of a property definition. */
 export function propertyDefinitionIdOf(ref: string): string {
   return `propid-${ ref }`;

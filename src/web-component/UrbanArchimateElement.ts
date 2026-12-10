@@ -206,6 +206,33 @@ export class UrbanArchimateElement extends HTMLElement {
     this._editor.updateObject(objet);
   }
 
+  /**
+   * « Rattacher à un objet » on a generic element (see
+   * `UrbanArchimateEditor.attachGeneric`): `nodeId` is its view id
+   * (`viewElementId` of the selection). Resolves to false when the host
+   * cancelled.
+   */
+  async attachGeneric(nodeId: string): Promise<boolean> {
+    if (!this._editor) {
+      throw new Error('composant non attaché au document');
+    }
+
+    return this._editor.attachGeneric(nodeId);
+  }
+
+  /**
+   * « Associer à une relation » on a link drawn only between two objects
+   * (see `UrbanArchimateEditor.associateLink`): `connectionId` is its
+   * view id (`viewElementId` of the selection).
+   */
+  async associateLink(connectionId: string): Promise<void> {
+    if (!this._editor) {
+      throw new Error('composant non attaché au document');
+    }
+
+    return this._editor.associateLink(connectionId);
+  }
+
   /** Asks the host again for the toolbox, immediately. */
   async refreshToolbox(): Promise<void> {
     if (!this._editor) {

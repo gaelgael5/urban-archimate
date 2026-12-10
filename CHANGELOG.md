@@ -3,6 +3,57 @@
 Versionnage sémantique. Le paquet est publié sur PyPI
 (`pip install urban-archimate==x.y.z`) à chaque étiquette `vx.y.z`.
 
+## 0.9.0 — 10 décembre 2026
+
+- **Éléments génériques (maquette).** Une boîte typée rattachée à
+  **aucun objet** de l'hôte, pour dessiner une vue avant que les vrais
+  objets existent, et des **liens dessinés seulement** (un type de
+  relation et un libellé facultatif, sans relation derrière).
+  - **Changement de contrat, rétrocompatible** (ajouts aux `oneOf` du
+    JSON Schema) : un nœud peut porter
+    `generique: { type, archimate, nom? }` à la place de `element`,
+    `note` ou `cadre` ; une connexion peut porter `generique` à la
+    place de `relationship`. Un modèle sans générique se lit et
+    s'enregistre à l'identique. Les génériques n'existent que dans la
+    vue : jamais dans `elements`, `relationships`, `documents` ni
+    `nouvellesRelations`. Deux nouveaux refus à la lecture :
+    `connexion-relation-generique` (une relation posée sur un élément
+    générique) et `connexion-generique-extremite` (un lien dessiné qui
+    touche une note ou un cadre).
+  - **Boîte à outils** : un outil qui porte
+    `generique: { type, archimate }` pose un élément générique de ce
+    type, nommé d'après l'outil, sans appeler `drop`. Le nom se change
+    par double-clic.
+  - **Reconnaissable** : contour en pointillés et marque « maquette »,
+    dans le dessin, les exports SVG et PNG et sous les thèmes
+    `--ua-*`. Mermaid et PlantUML le marquent « maquette », l'échange
+    Open Group lui donne la propriété `maquette` ; un lien dessiné
+    s'exporte comme une relation de son type.
+  - **Relier** un élément générique : nouveau délégué facultatif
+    **`allowedGenericRelations(source, cible)`** (chaque extrémité :
+    `{ type, archimate, cle? }`), puis le type et le libellé se
+    choisissent dans la grille. Sans ce délégué, un générique ne se
+    relie pas.
+  - **Rattacher à un objet** depuis la grille : nouveau délégué
+    facultatif **`attach(generique, contexte)`** — l'hôte fait choisir
+    l'objet dans sa fenêtre et le rend comme une pose. L'objet prend
+    la place du générique (même nœud, place et taille ; liens et
+    enfants restent).
+  - **Associer à une relation** un lien dessiné entre deux objets :
+    la fenêtre de liaison habituelle (`connect` ou `allowedRelations`)
+    s'ouvre, la relation remplace le lien avec son tracé.
+  - Annuler / refaire couvre chaque geste (un seul pas chacun) ;
+    copier-coller emporte les génériques et leurs liens.
+  - API : `attachGeneric(nodeId)` et `associateLink(connectionId)` sur
+    l'élément et la façade ; `generique: true` dans l'événement
+    `selection` ; `generics` dans le compte rendu de collage. Types
+    publics : `Generic`, `LinkEnd`.
+- Une relation tracée (formulaire ou délégué `connect`) et ses
+  étiquettes s'annulent désormais en un seul pas.
+- Page de démonstration : groupe « Maquette — éléments génériques »
+  (un outil par type), délégué `allowedGenericRelations` et fenêtre de
+  choix d'objet pour « Rattacher à un objet ».
+
 ## 0.8.0 — 10 décembre 2026
 
 - **Copier et coller d'une vue à l'autre : Ctrl + C / Ctrl + V (Cmd

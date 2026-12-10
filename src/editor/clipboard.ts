@@ -11,15 +11,21 @@
  * system clipboard is never written.
  */
 
-import type { ObjectKey } from '../contract/types.ts';
+import type { Generic, ObjectKey } from '../contract/types.ts';
 
-/** A copied node: an element of the host, a note or a group frame. */
+/**
+ * A copied node: an element of the host, a note, a group frame or a
+ * generic element.
+ */
 export interface ClipNode {
 
-  kind: 'element' | 'note' | 'frame';
+  kind: 'element' | 'note' | 'frame' | 'generic';
 
   /** Key of the element (elements only). */
   key?: ObjectKey;
+
+  /** Type and name of a generic element (generic elements only). */
+  generique?: Generic;
 
   /** Drawn name of the element (to name it in messages), or the text. */
   label: string;
@@ -61,12 +67,35 @@ export interface ClipRelation {
   labels?: Record<string, unknown>;
 }
 
+/**
+ * A copied link drawn only: view-only like a note, it is only copied
+ * with both of its ends.
+ */
+export interface ClipLink {
+
+  /** Relation type and label. */
+  generique: Generic;
+
+  /** Indexes (in `nodes`) of the copied nodes at its ends. */
+  sourceNode: number;
+  targetNode: number;
+
+  /** Intermediate bendpoints, relative to the group. */
+  bendpoints: { x: number, y: number }[];
+
+  /** Stored label positions (relative to the line), by rank. */
+  labels?: Record<string, unknown>;
+}
+
 export interface Clip {
 
   /** Parents always come before the nodes drawn in them. */
   nodes: ClipNode[];
 
   relations: ClipRelation[];
+
+  /** Absent from a clip written by an older bundle of the page. */
+  links?: ClipLink[];
 
   /** Size of the group (bounding box of the nodes). */
   width: number;
@@ -100,7 +129,7 @@ export function readClip(): Clip | null {
 export function hasClip(): boolean {
   const clip = store().clip;
 
-  return !!clip && (clip.nodes.length + clip.relations.length) > 0;
+  return !!clip && (clip.nodes.length + clip.relations.length + (clip.links || []).length) > 0;
 }
 
 /** Replaces what is copied on the page. */
@@ -132,11 +161,15 @@ function kindOf(businessObject: any): ClipNode['kind'] {
     return 'element';
   }
 
+  if (businessObject.hostGeneric) {
+    return 'generic';
+  }
+
   return businessObject.type === 'Container' ? 'frame' : 'note';
 }
 
 function nameOf(businessObject: any): string {
-  const name = businessObject.hostKey
+  const name = businessObject.hostKey || businessObject.hostGeneric
     ? businessObject.elementRef && businessObject.elementRef.name
     : businessObject.label;
 
@@ -209,6 +242,12 @@ export function clipOf(selected: any[], viewElements: any[]): Clip {
   const indexOf = new Map<any, number>();
   shapes.forEach((shape, index) => indexOf.set(shape, index));
 
+  // links drawn only: those between two copied nodes
+  const drawnLinks = viewElements.filter((element) =>
+    isConnection(element) && element.businessObject &&
+    element.businessObject.hostGeneric &&
+    indexOf.has(element.source) && indexOf.has(element.target));
+
   // relations: the selected ones, and those between two copied nodes
   const connections = viewElements.filter((element) => {
     if (!isConnection(element) || !element.businessObject ||
@@ -256,7 +295,9 @@ export function clipOf(selected: any[], viewElements: any[]): Clip {
       kind,
       label: kind === 'element'
         ? nameOf(businessObject) || businessObject.hostKey
-        : (typeof businessObject.label === 'string' ? businessObject.label : ''),
+        : (kind === 'generic'
+          ? nameOf(businessObject)
+          : (typeof businessObject.label === 'string' ? businessObject.label : '')),
       x: shape.x - left,
       y: shape.y - top,
       width: shape.width,
@@ -265,6 +306,14 @@ export function clipOf(selected: any[], viewElements: any[]): Clip {
 
     if (kind === 'element') {
       node.key = businessObject.hostKey;
+    }
+
+    if (kind === 'generic') {
+      node.generique = {
+        type: businessObject.hostGeneric.type,
+        archimate: businessObject.hostGeneric.archimate,
+        nom: nameOf(businessObject)
+      };
     }
 
     const parent = hostOf(shape);
@@ -330,9 +379,35 @@ export function clipOf(selected: any[], viewElements: any[]): Clip {
     relations.push(relation);
   }
 
+  const links: ClipLink[] = drawnLinks.map((connection) => {
+    const businessObject = connection.businessObject;
+    const name = businessObject.relationshipRef && businessObject.relationshipRef.name;
+
+    const link: ClipLink = {
+      generique: {
+        type: businessObject.hostGeneric.type,
+        archimate: businessObject.hostGeneric.archimate,
+        nom: typeof name === 'string' ? name : ''
+      },
+      sourceNode: indexOf.get(connection.source)!,
+      targetNode: indexOf.get(connection.target)!,
+      bendpoints: connection.waypoints.slice(1, -1).map((point: any) => ({
+        x: point.x - left,
+        y: point.y - top
+      }))
+    };
+
+    if (businessObject.uaLabels && Object.keys(businessObject.uaLabels).length) {
+      link.labels = structuredClone(businessObject.uaLabels);
+    }
+
+    return link;
+  });
+
   return {
     nodes,
     relations,
+    links,
     width: right.length ? Math.max(...right) - left : 0,
     height: bottom.length ? Math.max(...bottom) - top : 0
   };

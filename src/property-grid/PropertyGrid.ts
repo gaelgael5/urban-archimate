@@ -28,6 +28,58 @@ export interface NewRelationRequest {
   onCancel: () => void;
 }
 
+/** The relation type (and label) chosen for a link drawn only. */
+export interface GenericLinkChoice {
+  type: string;
+  archimate: string;
+  nom?: string;
+}
+
+export interface GenericLinkRequest {
+
+  /** Display names of the two ends (for the panel title). */
+  nomSource: string;
+  nomCible: string;
+
+  /** Relation types allowed by the host. */
+  typesPermis: AllowedRelationType[];
+
+  onValidate: (choice: GenericLinkChoice) => void;
+  onCancel: () => void;
+}
+
+/** A button of the panel of a generic element or link. */
+export interface GenericAction {
+  libelle: string;
+
+  /** Why the button is disabled (also its tooltip). */
+  raison?: string;
+
+  disabled?: boolean;
+  onClick: () => void;
+}
+
+/** What the panel shows for a generic element or a link drawn only. */
+export interface GenericView {
+
+  /** « Élément générique (maquette) » or « Lien dessiné seulement ». */
+  nature: string;
+
+  /** Type label (schema title, or the type slug). */
+  type: string;
+
+  /** ArchiMate type it is drawn as. */
+  archimate: string;
+
+  nom?: string;
+
+  /** Names of the ends of a link. */
+  source?: string;
+  cible?: string;
+
+  actions: GenericAction[];
+}
+
 interface SchemaProperty {
   nom: string;
   schema: Record<string, unknown>;
@@ -54,6 +106,9 @@ export class PropertyGrid {
   private _container: HTMLElement;
   private _body: HTMLElement;
   private _onCollapse: PropertyGridOptions['onCollapse'];
+
+  /** A form is open (new relation, link drawn only): not to be replaced. */
+  private _editing = false;
 
   constructor(container: HTMLElement, options: PropertyGridOptions = {}) {
     this._container = container;
@@ -96,7 +151,13 @@ export class PropertyGrid {
     return this._container.classList.contains('ua-grille-repliee');
   }
 
+  /** Whether a form is open, waiting for the user. */
+  isEditing(): boolean {
+    return this._editing;
+  }
+
   clear(): void {
+    this._editing = false;
     this._body.innerHTML = '';
 
     const empty = document.createElement('div');
@@ -117,6 +178,7 @@ export class PropertyGrid {
       archimateType: string | undefined
   ): void {
 
+    this._editing = false;
     this._body.innerHTML = '';
 
     const rows = document.createElement('dl');
@@ -157,11 +219,153 @@ export class PropertyGrid {
   }
 
   /**
+   * Shows a generic element or a link drawn only (mock-up): what it is,
+   * its type and name, and its actions (attach to an object, associate
+   * with a relation) — a disabled action says why.
+   */
+  showGeneric(view: GenericView): void {
+    this._editing = false;
+    this._body.innerHTML = '';
+
+    const badge = document.createElement('div');
+    badge.className = 'ua-grille-intro ua-grille-generique';
+    badge.textContent = view.nature;
+    this._body.appendChild(badge);
+
+    const rows = document.createElement('dl');
+    rows.className = 'ua-grille-lignes ua-grille-lecture';
+
+    const addRow = (libelle: string, valeur: string | undefined) => {
+      if (!valeur) {
+        return;
+      }
+
+      const dt = document.createElement('dt');
+      dt.textContent = libelle;
+      const dd = document.createElement('dd');
+      dd.textContent = valeur;
+      rows.appendChild(dt);
+      rows.appendChild(dd);
+    };
+
+    addRow('Type', view.type);
+    addRow('Type ArchiMate', view.archimate);
+    addRow('Nom', view.nom);
+    addRow('Source', view.source);
+    addRow('Cible', view.cible);
+
+    this._body.appendChild(rows);
+
+    if (!view.actions.length) {
+      return;
+    }
+
+    const buttons = document.createElement('div');
+    buttons.className = 'ua-grille-boutons ua-grille-actions';
+
+    for (const action of view.actions) {
+      const button = document.createElement('button');
+      button.type = 'button';
+      button.textContent = action.libelle;
+      button.disabled = !!action.disabled;
+
+      if (action.raison) {
+        button.title = action.raison;
+      }
+
+      button.addEventListener('click', () => action.onClick());
+      buttons.appendChild(button);
+    }
+
+    this._body.appendChild(buttons);
+  }
+
+  /**
+   * Opens the form of a link drawn only: a relation type among those
+   * the host allows, and an optional label. No key: nothing is created
+   * in the host.
+   */
+  openGenericLink(request: GenericLinkRequest): void {
+    this._editing = true;
+    this._body.innerHTML = '';
+
+    const form = document.createElement('form');
+    form.className = 'ua-grille-formulaire';
+    form.noValidate = true;
+
+    const intro = document.createElement('div');
+    intro.className = 'ua-grille-intro';
+    intro.textContent =
+      `Lien dessiné seulement : ${ request.nomSource } → ${ request.nomCible }`;
+    form.appendChild(intro);
+
+    const typeSelect = document.createElement('select');
+    typeSelect.className = 'ua-grille-champ';
+    typeSelect.name = 'type';
+
+    for (const type of request.typesPermis) {
+      const option = document.createElement('option');
+      option.value = type.type;
+      option.textContent = type.libelle || type.type;
+      typeSelect.appendChild(option);
+    }
+
+    form.appendChild(field('Type de relation', typeSelect));
+
+    const nomInput = document.createElement('input');
+    nomInput.className = 'ua-grille-champ';
+    nomInput.name = 'nom';
+    form.appendChild(field('Libellé', nomInput));
+
+    const buttons = document.createElement('div');
+    buttons.className = 'ua-grille-boutons';
+
+    const validate = document.createElement('button');
+    validate.type = 'submit';
+    validate.textContent = 'Valider';
+    validate.className = 'ua-bouton-valider';
+
+    const cancel = document.createElement('button');
+    cancel.type = 'button';
+    cancel.textContent = 'Annuler';
+    cancel.className = 'ua-bouton-annuler';
+
+    buttons.appendChild(validate);
+    buttons.appendChild(cancel);
+    form.appendChild(buttons);
+
+    form.addEventListener('submit', (event) => {
+      event.preventDefault();
+
+      const type = request.typesPermis.find((t) => t.type === typeSelect.value) ||
+        request.typesPermis[ 0 ];
+      const choice: GenericLinkChoice = { type: type.type, archimate: type.archimate };
+      const nom = nomInput.value.trim();
+
+      if (nom) {
+        choice.nom = nom;
+      }
+
+      this.clear();
+      request.onValidate(choice);
+    });
+
+    cancel.addEventListener('click', () => {
+      this.clear();
+      request.onCancel();
+    });
+
+    this._body.appendChild(form);
+    typeSelect.focus();
+  }
+
+  /**
    * Opens the form of a new relation. The relation is only added
    * once the grid is valid: key well formed, required properties
    * filled. Empty optional values are not sent.
    */
   openNewRelation(request: NewRelationRequest): void {
+    this._editing = true;
     this._body.innerHTML = '';
 
     const form = document.createElement('form');

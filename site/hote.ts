@@ -2,8 +2,9 @@
  * The DEMONSTRATION HOST: what Ossie-studio will be for the
  * component, played here by a static page. It owns the files
  * (objects, types, rules, models, graphics), hydrates a model,
- * provides the toolbox and answers the drop, allowedRelations and
- * paste delegates. The component itself never touches these files.
+ * provides the toolbox and answers the drop, allowedRelations, paste,
+ * allowedGenericRelations and attach delegates. The component itself
+ * never touches these files.
  */
 
 import { load as parseYaml } from 'js-yaml';
@@ -13,7 +14,9 @@ import type {
   CartographyObject,
   Delegates,
   DropResult,
+  Generic,
   HydratedModel,
+  LinkEnd,
   Model,
   PasteResult,
   RuleBlock,
@@ -141,10 +144,36 @@ const GROUPES: { id: string, libelle: string, types: string[] }[] = [
       'service', 'flux' ] }
 ];
 
+/**
+ * Generic tools (mock-up): one per element type of the host. Dropping
+ * one asks nothing: the component places a generic element of that
+ * type, named after the tool, attached to no object.
+ */
+function genericTools(): ToolGroup {
+  const types = GROUPES
+    .filter((groupe) => groupe.id === 'metier' || groupe.id === 'application')
+    .flatMap((groupe) => groupe.types);
+
+  return {
+    id: 'maquette',
+    libelle: 'Maquette — éléments génériques',
+    outils: types.map((type) => {
+      const schema = read<TypeSchema>(typePathOf(type));
+
+      return {
+        cle: `GENERIQUE-${ type.toUpperCase() }`,
+        libelle: schema.title || type,
+        icone: iconeOf({ cle: '', type }),
+        generique: { type, archimate: schema[ 'x-archimate' ] }
+      };
+    })
+  };
+}
+
 export function toolbox(): ToolGroup[] {
   const objects = allObjects();
 
-  return GROUPES.map((groupe) => ({
+  const groupes = GROUPES.map((groupe) => ({
     id: groupe.id,
     libelle: groupe.libelle,
     outils: [ ...objects.values() ]
@@ -155,6 +184,8 @@ export function toolbox(): ToolGroup[] {
         icone: iconeOf(objet.data)
       }))
   })).filter((groupe) => groupe.outils.length);
+
+  return [ ...groupes, genericTools() ];
 }
 
 // --- drop delegate ----------------------------------------------------
@@ -215,11 +246,26 @@ export function allowedRelations(
     return [];
   }
 
+  return relationTypesBetween(source.data.type, cible.data.type);
+}
+
+/**
+ * Relation types of a link drawn with a generic element (mock-up): the
+ * same rules, read on the types of the two ends.
+ */
+export function allowedGenericRelations(
+    source: LinkEnd,
+    cible: LinkEnd
+): AllowedRelationType[] {
+
+  return relationTypesBetween(source.type, cible.type);
+}
+
+function relationTypesBetween(typeSource: string, typeCible: string): AllowedRelationType[] {
   const types = new Set<string>();
 
   for (const regle of RELATIONS_PERMISES) {
-    if (regle.de.includes(source.data.type) &&
-        regle.vers.includes(cible.data.type)) {
+    if (regle.de.includes(typeSource) && regle.vers.includes(typeCible)) {
       regle.types.forEach((type) => types.add(type));
     }
   }
@@ -287,12 +333,44 @@ export function paste(keys: string[], context: ToolboxContext): PasteResult {
   return result;
 }
 
+// --- attach delegate --------------------------------------------------
+
+/** The objects of the space of one type, by name. */
+export function objectsOfType(type: string): CartographyObject[] {
+  return [ ...allObjects().values() ]
+    .map((objet) => objet.data)
+    .filter((objet) => objet.type === type)
+    .sort((a, b) => (a.nom || a.cle).localeCompare(b.nom || b.cle));
+}
+
+/**
+ * How the page lets the user choose the object of a generic element
+ * (its own dialog): resolves to the chosen key, or null to cancel.
+ */
+export type ObjectChooser = (
+  generique: Generic,
+  candidats: CartographyObject[]
+) => Promise<string | null>;
+
 /** The delegates handed to the component. */
-export function delegates(): Delegates {
+export function delegates(choose?: ObjectChooser): Delegates {
   return {
     toolbox: () => toolbox(),
     drop: (cle) => drop(cle),
     allowedRelations: (s, c) => allowedRelations(s, c),
-    paste: (keys, context) => paste(keys, context)
+    paste: (keys, context) => paste(keys, context),
+    allowedGenericRelations: (s, c) => allowedGenericRelations(s, c),
+
+    // « Rattacher à un objet » : la page fait choisir un objet du même
+    // type, puis le rend comme une pose
+    ...(choose
+      ? {
+        attach: async (generique: Generic) => {
+          const cle = await choose(generique, objectsOfType(generique.type));
+
+          return cle ? drop(cle) : null;
+        }
+      }
+      : {})
   };
 }

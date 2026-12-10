@@ -115,6 +115,10 @@ export function reportLines(report: PasteReport): string[] {
     parts.push(plural(report.frames, 'cadre', 'cadres'));
   }
 
+  if (report.generics) {
+    parts.push(plural(report.generics, 'élément de maquette', 'éléments de maquette'));
+  }
+
   lines.push(parts.length ? `Collé : ${ parts.join(', ') }` : 'Rien n\'a été collé');
 
   if (report.alreadyInView.length) {

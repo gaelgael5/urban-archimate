@@ -41,13 +41,16 @@ import {
 import type {
   CartographyObject,
   Delegates,
+  Generic,
   HydratedModel,
+  LinkEnd,
   ModelIssue,
   ModelView,
   ObjectKey,
   ObjectMatch,
   PasteReport,
   SaveResult,
+  SelectionElement,
   ToolGroup
 } from '../contract/types.ts';
 
@@ -86,18 +89,27 @@ import { saveGraphics } from './save-graphics.ts';
 
 import {
   absorbDropResult,
+  attachChanges,
   findConnectionOfKey,
   findNodeOfKey,
   placeElement,
   placeExistingRelation,
   placeFrame,
+  placeGeneric,
+  placeGenericLink,
   placeNote,
   PlacementError,
   type PlacementContext
 } from './placement.ts';
 
+import { registerViewCommands, runGrouped, swapFields } from './view-commands.ts';
+
 import { Toolbox, type ArmedTool } from '../toolbox/Toolbox.ts';
-import { PropertyGrid } from '../property-grid/PropertyGrid.ts';
+import {
+  PropertyGrid,
+  type GenericAction,
+  type GenericLinkChoice
+} from '../property-grid/PropertyGrid.ts';
 import { ViewTabs } from '../view-tabs/ViewTabs.ts';
 
 import {
@@ -509,7 +521,7 @@ export class UrbanArchimateEditor {
     const selectionEntryOf = (selected: any) => {
       const businessObject = selected.businessObject || {};
 
-      return {
+      const entry: SelectionElement = {
         cle: businessObject.hostKey,
         viewElementId: businessObject.hostNodeId || businessObject.hostConnexionId,
         kind: businessObject.hostConnexionId
@@ -518,6 +530,13 @@ export class UrbanArchimateEditor {
             ? 'note'
             : (businessObject.type === 'Container' ? 'cadre' : 'node'))
       };
+
+      // a generic element or a link drawn only: attached to no object
+      if (businessObject.hostGeneric) {
+        entry.generique = true;
+      }
+
+      return entry;
     };
 
     eventBus.on('selection.changed', (event: any) => {
@@ -535,7 +554,7 @@ export class UrbanArchimateEditor {
       // the head fields keep describing the first selected element
       const premier = elements[ 0 ];
 
-      this._showSelectionInGrid(premier.cle);
+      this._refreshGrid();
 
       this._emit('selection', { ...premier, elements, count: elements.length });
     });
@@ -556,7 +575,16 @@ export class UrbanArchimateEditor {
         preExecute: (context: { run: () => void }) => context.run()
       });
 
+      // grouped gestures, and in-place changes (attach a generic element)
+      registerViewCommands(this._viewer.get('commandStack'));
+
       eventBus.on('commandStack.changed', () => {
+        // the panel follows what the selected element became (attach,
+        // undo...), unless a form waits for the user
+        if (!this._grid?.isEditing()) {
+          this._refreshGrid();
+        }
+
         if (!this._importing) {
           this._emit('changed', { scope: 'graphics' });
 
@@ -1006,6 +1034,29 @@ export class UrbanArchimateEditor {
     }
   }
 
+  /**
+   * Shows what the (first) selected element stands for in the panel: an
+   * object or a relation read-only, or a generic element / link drawn
+   * only with its actions; nothing selected clears it.
+   */
+  private _refreshGrid(): void {
+    if (!this._grid) {
+      return;
+    }
+
+    const selection = this._viewer.get('selection', false);
+    const selected = selection && selection.get()[ 0 ];
+    const element = selected && (selected.labelTarget || selected);
+    const businessObject = element && element.businessObject;
+
+    if (businessObject && businessObject.hostGeneric && this._hydrated) {
+      this._showGenericInGrid(element);
+      return;
+    }
+
+    this._showSelectionInGrid(businessObject && businessObject.hostKey);
+  }
+
   /** Shows the selected object, read-only, in the property grid. */
   private _showSelectionInGrid(cle: string | undefined): void {
     if (!this._grid) {
@@ -1035,12 +1086,138 @@ export class UrbanArchimateEditor {
   }
 
   /**
+   * Shows a generic element or a link drawn only in the panel, with its
+   * action: attach the element to an object, associate the link with a
+   * relation (both ends must be objects). No action in read-only mode.
+   */
+  private _showGenericInGrid(element: any): void {
+    const businessObject = element.businessObject;
+    const generique = businessObject.hostGeneric as Generic;
+    const isLink = !!element.waypoints;
+    const concept = isLink ? businessObject.relationshipRef : businessObject.elementRef;
+    const schema = schemasOf(this._hydrated!).get(generique.type);
+
+    const report = (promise: Promise<unknown>) => {
+      promise.catch((error: Error) => {
+        this._toolbox?.showError(String(error.message || error));
+      });
+    };
+
+    const actions: GenericAction[] = [];
+
+    if (!this._readOnly && isLink) {
+      const ends = [ element.source, element.target ]
+        .every((shape: any) => shape && shape.businessObject && shape.businessObject.hostKey);
+      const delegate = !!(this._delegates.connect || this._delegates.allowedRelations);
+
+      actions.push({
+        libelle: 'Associer à une relation',
+        disabled: !ends || !delegate,
+        raison: !ends
+          ? 'les deux extrémités du lien doivent être des objets de l\'hôte'
+          : (!delegate ? 'l\'hôte ne fournit pas le choix des relations' : undefined),
+        onClick: () => report(this.associateLink(businessObject.hostConnexionId))
+      });
+    } else if (!this._readOnly) {
+      const delegate = !!this._delegates.attach;
+
+      actions.push({
+        libelle: 'Rattacher à un objet',
+        disabled: !delegate,
+        raison: delegate ? undefined : 'l\'hôte ne fournit pas le choix d\'un objet',
+        onClick: () => report(this.attachGeneric(businessObject.hostNodeId))
+      });
+    }
+
+    this._grid!.showGeneric({
+      nature: isLink ? 'Lien dessiné seulement' : 'Élément générique (maquette)',
+      type: (schema && schema.title) || generique.type,
+      archimate: generique.archimate,
+      nom: (concept && concept.name) || undefined,
+      source: isLink ? this._nameOfShape(element.source) : undefined,
+      cible: isLink ? this._nameOfShape(element.target) : undefined,
+      actions
+    });
+  }
+
+  /** The drawn name of a node, its key, or its type for a nameless generic. */
+  private _nameOfShape(shape: any): string {
+    const businessObject = (shape && shape.businessObject) || {};
+
+    return (shape && shape.name) || businessObject.hostKey ||
+      (businessObject.hostGeneric && businessObject.hostGeneric.type) || '';
+  }
+
+  /** One end of a link, as `allowedGenericRelations` receives it. */
+  private _linkEndOf(shape: any): LinkEnd {
+    const businessObject = shape.businessObject;
+
+    if (businessObject.hostGeneric) {
+      return {
+        type: businessObject.hostGeneric.type,
+        archimate: businessObject.hostGeneric.archimate
+      };
+    }
+
+    const objet = this._liveObject(businessObject.hostKey);
+
+    return {
+      type: objet ? objet.type : '',
+      archimate: shape.type,
+      cle: businessObject.hostKey
+    };
+  }
+
+  /** The node or connection of the displayed view with this view id. */
+  private _viewElementOf(id: string, connection: boolean): any {
+    const registry = this._viewer.get('elementRegistry');
+
+    return registry.getAll().find((element: any) => {
+      const businessObject = element.businessObject;
+
+      if (!businessObject || element.labelTarget) {
+        return false;
+      }
+
+      return connection
+        ? !!element.waypoints && businessObject.hostConnexionId === id
+        : !element.waypoints && businessObject.hostNodeId === id;
+    }) || null;
+  }
+
+  /**
+   * Shows the panel (even collapsed) while a form waits for the user,
+   * and puts it back as it was once the form is done.
+   */
+  private _openGridForm(open: (done: () => void) => void): Promise<void> {
+    const masque = this._grid!.isCollapsed();
+
+    if (masque) {
+      this._grid!.setCollapsed(false);
+    }
+
+    return new Promise((resolve) => {
+      open(() => {
+        if (masque) {
+          this._grid!.setCollapsed(true);
+        }
+
+        resolve();
+      });
+    });
+  }
+
+  /**
    * Connects two placed nodes with a NEW relation: asks the host,
    * once, which relation types are allowed between the two objects;
    * refuses the link (naming both objects) when the host returns
    * none; otherwise the relation is filled in the property grid and
    * only added once the grid is valid. It goes to the
    * `nouvellesRelations` output — the host creates the file.
+   *
+   * When one end is a generic element, the link is drawn only: a
+   * relation type among those `allowedGenericRelations` gives, and an
+   * optional label; nothing goes to the host.
    */
   async connectNodes(source: any, target: any): Promise<void> {
     if (!this._hydrated || !this._currentVue || !this._built) {
@@ -1052,18 +1229,43 @@ export class UrbanArchimateEditor {
     const sourceShape = typeof source === 'string' ? registry.get(source) : source;
     const targetShape = typeof target === 'string' ? registry.get(target) : target;
 
-    const cleSource = sourceShape?.businessObject?.hostKey;
-    const cleCible = targetShape?.businessObject?.hostKey;
+    const sourceObject = sourceShape?.businessObject || {};
+    const targetObject = targetShape?.businessObject || {};
 
-    if (!cleSource || !cleCible) {
+    const linkable = (businessObject: any) =>
+      !!(businessObject.hostKey || businessObject.hostGeneric) &&
+      businessObject.hostConnexionId === undefined;
+
+    if (!linkable(sourceObject) || !linkable(targetObject)) {
       this._toolbox?.showError(
-        'seuls des objets de l\'hôte peuvent être reliés');
+        'seuls des objets de l\'hôte ou des éléments génériques peuvent être reliés');
       return;
     }
 
+    if (sourceObject.hostGeneric || targetObject.hostGeneric) {
+      return this._connectGeneric(sourceShape, targetShape);
+    }
+
+    return this._connectObjects(sourceShape, targetShape, null);
+  }
+
+  /**
+   * Links two objects with a relation (the connect delegate, or the new
+   * relation form). `replacing` is a link drawn only between them: it
+   * gives way to the relation, in the same undo step.
+   */
+  private async _connectObjects(
+      sourceShape: any,
+      targetShape: any,
+      replacing: any
+  ): Promise<void> {
+
+    const cleSource: string = sourceShape.businessObject.hostKey;
+    const cleCible: string = targetShape.businessObject.hostKey;
+
     // the host can take the whole gesture: no internal panel at all
     if (this._delegates.connect) {
-      return this._connectViaDelegate(cleSource, cleCible);
+      return this._connectViaDelegate(cleSource, cleCible, replacing);
     }
 
     if (!this._delegates.allowedRelations) {
@@ -1083,20 +1285,7 @@ export class UrbanArchimateEditor {
       return;
     }
 
-    // a hidden panel (collapsed, or host grid) shows up for the form
-    const masque = this._grid!.isCollapsed();
-
-    if (masque) {
-      this._grid!.setCollapsed(false);
-    }
-
-    const terminer = () => {
-      if (masque) {
-        this._grid!.setCollapsed(true);
-      }
-    };
-
-    return new Promise((resolve) => {
+    return this._openGridForm((done) => {
       this._grid!.openNewRelation({
         cleSource,
         cleCible,
@@ -1104,16 +1293,178 @@ export class UrbanArchimateEditor {
         nomCible,
         typesPermis,
         onValidate: (objet) => {
-          this._addNewRelation(objet, typesPermis, sourceShape, targetShape);
-          terminer();
-          resolve();
+          this._addNewRelation(objet, typesPermis, sourceShape, targetShape, replacing);
+          done();
         },
-        onCancel: () => {
-          terminer();
-          resolve();
-        }
+        onCancel: done
       });
     });
+  }
+
+  /**
+   * Draws a link drawn only, at least one end being a generic element:
+   * the host gives the allowed relation types from the types of the two
+   * ends (and the key of an end that is an object); the type and an
+   * optional label are chosen in the panel.
+   */
+  private async _connectGeneric(sourceShape: any, targetShape: any): Promise<void> {
+    if (!this._delegates.allowedGenericRelations) {
+      this._toolbox?.showError(
+        'aucun délégué des relations des éléments génériques n\'est fourni par l\'hôte');
+      return;
+    }
+
+    const nomSource = this._nameOfShape(sourceShape);
+    const nomCible = this._nameOfShape(targetShape);
+
+    const typesPermis = await this._delegates.allowedGenericRelations(
+      this._linkEndOf(sourceShape), this._linkEndOf(targetShape));
+
+    if (!typesPermis || !typesPermis.length) {
+      this._toolbox?.showError(
+        `aucune relation n'est autorisée entre « ${ nomSource } » et « ${ nomCible } »`);
+      return;
+    }
+
+    return this._openGridForm((done) => {
+      this._grid!.openGenericLink({
+        nomSource,
+        nomCible,
+        typesPermis,
+        onValidate: (choice: GenericLinkChoice) => {
+          this._drawGenericLink(sourceShape, targetShape, choice);
+          done();
+        },
+        onCancel: done
+      });
+    });
+  }
+
+  /** Draws the link drawn only and its label, as one undo step. */
+  private _drawGenericLink(sourceShape: any, targetShape: any, generique: Generic): void {
+    const context = this._placementContext();
+    let connection: any;
+
+    runGrouped(this._viewer.get('commandStack'), () => {
+      connection = placeGenericLink(context, sourceShape, targetShape, generique);
+      this._addLabelsTo(connection);
+    });
+
+    this._viewer.get('selection').select(connection);
+  }
+
+  /**
+   * « Rattacher à un objet »: the host chooses the object of a generic
+   * element (its `attach` delegate, its own dialog) and returns it like
+   * a drop. The object takes the place of the generic element — same
+   * node, place and size; its links and nested elements stay — in one
+   * undo step. `nodeId` is the view id of the node (`viewElementId` of
+   * the selection). Resolves to false when the host cancelled.
+   */
+  async attachGeneric(nodeId: string): Promise<boolean> {
+    if (this._readOnly) {
+      throw new Error('rattachement impossible en lecture seule');
+    }
+
+    if (!this._hydrated || !this._built || !this._currentVue) {
+      throw new Error('aucun modèle chargé');
+    }
+
+    const shape = this._viewElementOf(nodeId, false);
+
+    if (!shape || !shape.businessObject.hostGeneric) {
+      throw new Error(`« ${ nodeId } » n'est pas un élément générique de la vue affichée`);
+    }
+
+    if (!this._delegates.attach) {
+      throw new Error('aucun délégué attach n\'est fourni par l\'hôte');
+    }
+
+    const businessObject = shape.businessObject;
+    const generique: Generic = { ...businessObject.hostGeneric };
+    const nom = businessObject.elementRef && businessObject.elementRef.name;
+
+    if (nom) {
+      generique.nom = nom;
+    }
+
+    this._toolbox?.setBusy(true);
+
+    try {
+      const result = await this._delegates.attach(generique, this._toolboxContext());
+
+      if (!result) {
+        return false; // the host cancelled: nothing changes
+      }
+
+      // the drawing may have changed while the host asked (undo, removal)
+      if (this._viewElementOf(nodeId, false) !== shape || !businessObject.hostGeneric) {
+        throw new Error('l\'élément générique a changé pendant le choix : rattachement abandonné');
+      }
+
+      if (!result.objet || !result.objet.data) {
+        throw new Error('le délégué attach a rendu un résultat sans objet');
+      }
+
+      absorbDropResult(this._hydrated, result);
+
+      // refused before anything changes (another ArchiMate type...)
+      const { changes, elements } =
+        attachChanges(this._placementContext(), shape, result.objet.data);
+
+      swapFields(this._viewer.get('commandStack'), changes, elements);
+
+      this._toolbox?.clearError();
+
+      return true;
+    } finally {
+      this._toolbox?.setBusy(false);
+    }
+  }
+
+  /**
+   * « Associer à une relation »: a link drawn only between two objects
+   * becomes a relation, chosen like a new link (the connect delegate,
+   * or the new relation form). The relation takes its place and its
+   * path, in one undo step. `connectionId` is the view id of the link
+   * (`viewElementId` of the selection).
+   */
+  async associateLink(connectionId: string): Promise<void> {
+    if (this._readOnly) {
+      throw new Error('association impossible en lecture seule');
+    }
+
+    if (!this._hydrated || !this._built || !this._currentVue) {
+      throw new Error('aucun modèle chargé');
+    }
+
+    const connection = this._viewElementOf(connectionId, true);
+
+    if (!connection || !connection.businessObject.hostGeneric) {
+      throw new Error(`« ${ connectionId } » n'est pas un lien dessiné de la vue affichée`);
+    }
+
+    const ends = [ connection.source, connection.target ];
+
+    if (!ends.every((shape: any) => shape && shape.businessObject.hostKey)) {
+      throw new Error(
+        'les deux extrémités du lien doivent être des objets de l\'hôte pour l\'associer à une relation');
+    }
+
+    return this._connectObjects(connection.source, connection.target, connection);
+  }
+
+  /**
+   * The path a relation placed in place of a link drawn only takes: the
+   * link's own, reversed when the relation goes the other way.
+   */
+  private _replacedPath(
+      replacing: { waypoints: { x: number, y: number }[], source: any },
+      sourceShape: any
+  ): { x: number, y: number }[] {
+    const points = replacing.waypoints.map((point) => ({ x: point.x, y: point.y }));
+
+    return replacing.source === sourceShape ? points : points.reverse();
   }
 
   /**
@@ -1123,7 +1474,8 @@ export class UrbanArchimateEditor {
    */
   private async _connectViaDelegate(
       cleSource: string,
-      cleCible: string
+      cleCible: string,
+      replacing: any
   ): Promise<void> {
 
     this._toolbox?.setBusy(true);
@@ -1133,6 +1485,34 @@ export class UrbanArchimateEditor {
 
       if (!result || !result.relations || !result.relations.length) {
         return; // the host cancelled: nothing placed, no event
+      }
+
+      const context = this._placementContext();
+      const registry = this._viewer.get('elementRegistry');
+
+      // everything is checked before the first change: the placing
+      // below is one undo step and cannot stop half way
+      for (const ref of result.relations) {
+        const objet = ref.data;
+
+        if (!objet || !objet.cle || !objet.source || !objet.cible) {
+          throw new PlacementError(
+            'le délégué connect a rendu une relation sans clé, source ou cible');
+        }
+
+        for (const [ extremite, role ] of
+          [ [ objet.source, 'source' ], [ objet.cible, 'cible' ] ] as const) {
+          if (!findNodeOfKey(context.view, extremite)) {
+            throw new PlacementError(
+              `la relation « ${ objet.cle } » ne peut pas être posée : ` +
+              `sa ${ role } « ${ extremite } » n'est pas dans la vue`);
+          }
+        }
+      }
+
+      if (replacing && registry.get(replacing.id) !== replacing) {
+        throw new PlacementError(
+          'le lien dessiné a changé pendant le choix : association abandonnée');
       }
 
       // relation types the component does not know yet
@@ -1153,44 +1533,63 @@ export class UrbanArchimateEditor {
         }
       }
 
-      const context = this._placementContext();
-      const registry = this._viewer.get('elementRegistry');
+      runGrouped(this._viewer.get('commandStack'), () => {
 
-      for (const ref of result.relations) {
-        const objet = ref.data;
+        // the first relation placed takes the place and the path of the
+        // link it replaces (kept before the removal clears its ends)
+        let replaced = replacing
+          ? { waypoints: replacing.waypoints, source: replacing.source, target: replacing.target }
+          : null;
 
-        if (!objet || !objet.cle || !objet.source || !objet.cible) {
-          throw new PlacementError(
-            'le délégué connect a rendu une relation sans clé, source ou cible');
+        if (replacing) {
+          this._viewer.get('modeling').removeConnection(replacing);
         }
 
-        // a relation already placed between these nodes is not duplicated
-        const dejaPosee = registry.getAll().some((element: any) =>
-          element.waypoints &&
-          element.businessObject &&
-          element.businessObject.hostKey === objet.cle);
+        for (const ref of result.relations) {
+          const objet = ref.data;
 
-        if (dejaPosee) {
-          continue;
-        }
+          // a relation already placed between these nodes is not duplicated
+          const dejaPosee = registry.getAll().some((element: any) =>
+            element.waypoints &&
+            element.businessObject &&
+            element.businessObject.hostKey === objet.cle);
 
-        if (ref.chemin) {
-          // existing relation of the host space: absorbed like a drop
-          const documents = this._hydrated!.documents ||
-            (this._hydrated!.documents = []);
-
-          if (!documents.some((doc) => doc.data.cle === objet.cle)) {
-            documents.push(ref as { chemin: string, data: CartographyObject });
+          if (dejaPosee) {
+            continue;
           }
 
-          this._addLabelsTo(placeExistingRelation(context, objet));
-        } else {
-          // new relation, not written by the host yet: it comes out
-          // in nouvellesRelations at save time
-          this._newRelationships.push(objet);
-          this._addLabelsTo(placeExistingRelation(context, objet));
+          if (ref.chemin) {
+            // existing relation of the host space: absorbed like a drop
+            const documents = this._hydrated!.documents ||
+              (this._hydrated!.documents = []);
+
+            if (!documents.some((doc) => doc.data.cle === objet.cle)) {
+              documents.push(ref as { chemin: string, data: CartographyObject });
+            }
+          } else {
+            // new relation, not written by the host yet: it comes out
+            // in nouvellesRelations at save time
+            this._newRelationships.push(objet);
+          }
+
+          let waypoints: { x: number, y: number }[] | undefined;
+
+          if (replaced) {
+            const source = registry.get(findNodeOfKey(context.view, objet.source!).id);
+            const target = registry.get(findNodeOfKey(context.view, objet.cible!).id);
+
+            // the path only fits when the relation joins the same nodes
+            if ((source === replaced.source && target === replaced.target) ||
+                (source === replaced.target && target === replaced.source)) {
+              waypoints = this._replacedPath(replaced, source);
+            }
+
+            replaced = null;
+          }
+
+          this._addLabelsTo(placeExistingRelation(context, objet, waypoints));
         }
-      }
+      });
 
       this._toolbox?.clearError();
     } catch (error) {
@@ -1204,7 +1603,8 @@ export class UrbanArchimateEditor {
       objet: CartographyObject,
       typesPermis: { type: string, archimate: string }[],
       sourceShape: any,
-      targetShape: any
+      targetShape: any,
+      replacing: any = null
   ): void {
 
     const allowed = typesPermis.find((type) => type.type === objet.type)!;
@@ -1244,20 +1644,42 @@ export class UrbanArchimateEditor {
     const hostConnexionId = `C-${ objet.cle }`;
 
     const modeling = this._viewer.get('modeling');
+    const registry = this._viewer.get('elementRegistry');
 
-    const connection = modeling.connect(sourceShape, targetShape, {
-      type: allowed.archimate,
-      relationshipRef: relationship
-    });
+    // a link drawn only that this relation replaces may have gone
+    // while the form was open (undo, removal): nothing to replace then
+    const replaced = replacing && registry.get(replacing.id) === replacing
+      ? replacing
+      : null;
 
-    connection.businessObject.hostConnexionId = hostConnexionId;
-    connection.businessObject.hostKey = objet.cle;
-
-    relationship.name = objet.nom;
-    Object.assign(relationship, attributes);
-
+    // known before its labels are made (they read its live data); it
+    // only leaves with the save while its connection exists
     this._newRelationships.push(objet);
-    this._addLabelsTo(connection);
+
+    // the relation and its labels (and the removal of the link it
+    // replaces) are one undo step
+    runGrouped(this._viewer.get('commandStack'), () => {
+      let waypoints: { x: number, y: number }[] | undefined;
+
+      if (replaced) {
+        waypoints = this._replacedPath(replaced, sourceShape);
+        modeling.removeConnection(replaced);
+      }
+
+      const connection = modeling.connect(sourceShape, targetShape, {
+        type: allowed.archimate,
+        relationshipRef: relationship,
+        ...(waypoints ? { waypoints } : {})
+      });
+
+      connection.businessObject.hostConnexionId = hostConnexionId;
+      connection.businessObject.hostKey = objet.cle;
+
+      relationship.name = objet.nom;
+      Object.assign(relationship, attributes);
+
+      this._addLabelsTo(connection);
+    });
   }
 
   /** The floating zoom controls at the bottom right of the drawing. */
@@ -1355,6 +1777,12 @@ export class UrbanArchimateEditor {
         placeNote(context, position);
       } else if (tool.kind === 'cadre') {
         placeFrame(context, position);
+      } else if (tool.kind === 'generic') {
+        // generic element (mock-up): no delegate, no object
+        placeGeneric(context, position, {
+          ...tool.generique!,
+          nom: tool.libelle || ''
+        });
       } else {
         // host tool: ask the host, once, with the key — and wait
         if (!this._delegates.drop) {
@@ -1892,7 +2320,7 @@ export class UrbanArchimateEditor {
     }
 
     const clip = clipOf(selected, viewElementsOf(this._viewer));
-    const count = clip.nodes.length + clip.relations.length;
+    const count = clip.nodes.length + clip.relations.length + (clip.links || []).length;
 
     if (!count) {
       return 0;
@@ -2019,6 +2447,7 @@ export class UrbanArchimateEditor {
       placed: [],
       notes: 0,
       frames: 0,
+      generics: 0,
       alreadyInView: [],
       refused: [],
       skipped: []
@@ -2355,6 +2784,9 @@ export class UrbanArchimateEditor {
         if (node.kind === 'element') {
           shape = placeElement(context, accepted.get(node.key!)!, center, options);
           report.placed.push(node.key!);
+        } else if (node.kind === 'generic') {
+          shape = placeGeneric(context, center, node.generique!, options);
+          report.generics++;
         } else if (node.kind === 'note') {
           shape = placeNote(context, center, node.label, options);
           report.notes++;
@@ -2381,46 +2813,72 @@ export class UrbanArchimateEditor {
         y: shape.y + shape.height / 2
       });
 
+      // both ends pasted together, by the same move: the line keeps
+      // its copied path, and its labels their place along it
+      const keepCopiedPath = (
+          connection: any,
+          copied: { sourceNode?: number, targetNode?: number,
+            bendpoints: { x: number, y: number }[], labels?: Record<string, unknown> }
+      ) => {
+        const source = copied.sourceNode !== undefined ? resolved[ copied.sourceNode ] : null;
+        const target = copied.targetNode !== undefined ? resolved[ copied.targetNode ] : null;
+
+        if (!(source && target && source.pasted && target.pasted &&
+            source.dx === target.dx && source.dy === target.dy &&
+            connection.source === source.shape && connection.target === target.shape)) {
+          return;
+        }
+
+        if (copied.bendpoints.length && docking) {
+          const waypoints = [
+            middle(connection.source),
+            ...copied.bendpoints.map((point) => ({
+              x: point.x + source.dx,
+              y: point.y + source.dy
+            })),
+            middle(connection.target)
+          ];
+
+          modeling.updateWaypoints(connection, docking.getCroppedWaypoints({
+            type: connection.type,
+            businessObject: connection.businessObject,
+            source: connection.source,
+            target: connection.target,
+            waypoints
+          }));
+        }
+
+        if (copied.labels) {
+          connection.businessObject.uaLabels = structuredClone(copied.labels);
+        }
+      };
+
       for (const { relation, objet } of relations) {
         const connection = placeExistingRelation(context, objet);
 
-        const source = relation.sourceNode !== undefined ? resolved[ relation.sourceNode ] : null;
-        const target = relation.targetNode !== undefined ? resolved[ relation.targetNode ] : null;
-
-        // both ends pasted together, by the same move: the line keeps
-        // its copied path, and its labels their place along it
-        if (source && target && source.pasted && target.pasted &&
-            source.dx === target.dx && source.dy === target.dy &&
-            connection.source === source.shape && connection.target === target.shape) {
-
-          if (relation.bendpoints.length && docking) {
-            const waypoints = [
-              middle(connection.source),
-              ...relation.bendpoints.map((point) => ({
-                x: point.x + source.dx,
-                y: point.y + source.dy
-              })),
-              middle(connection.target)
-            ];
-
-            modeling.updateWaypoints(connection, docking.getCroppedWaypoints({
-              type: connection.type,
-              businessObject: connection.businessObject,
-              source: connection.source,
-              target: connection.target,
-              waypoints
-            }));
-          }
-
-          if (relation.labels) {
-            connection.businessObject.uaLabels = structuredClone(relation.labels);
-          }
-        }
-
+        keepCopiedPath(connection, relation);
         this._addLabelsTo(connection);
 
         created.push(connection);
         report.placed.push(relation.key);
+      }
+
+      // links drawn only: pasted as new ones, when both ends are there
+      for (const link of clip.links || []) {
+        const source = resolved[ link.sourceNode ];
+        const target = resolved[ link.targetNode ];
+
+        if (!source || !target) {
+          continue;
+        }
+
+        const connection = placeGenericLink(context, source.shape, target.shape, link.generique);
+
+        keepCopiedPath(connection, link);
+        this._addLabelsTo(connection);
+
+        created.push(connection);
+        report.generics++;
       }
     } });
 

@@ -49,6 +49,12 @@ files.
   (viewpoint, deleted objects) and gives the current data. **Without
   it, a paste places only the objects already loaded in the model,
   with no viewpoint check.**
+- **Generic elements (mock-up)**: a typed box attached to no object,
+  dashed and marked "maquette" (also in the image exports), to draw a
+  view before the real objects exist; links drawn only between them.
+  Later, the grid attaches a generic element to an object chosen by
+  the host (same place, its links stay) and associates a drawn link
+  with a real relationship.
 - Read-only mode, theme through CSS variables (`--ua-*`).
 
 ## Install and use
@@ -58,7 +64,7 @@ ships the built JS, the TypeScript types of the contract, the JSON
 Schema of the hydrated model and the license notices.
 
 ```bash
-pip install urban-archimate==0.8.0
+pip install urban-archimate==0.9.0
 ```
 
 ```python

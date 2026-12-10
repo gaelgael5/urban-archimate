@@ -633,6 +633,17 @@
   white-space: nowrap;
 }
 
+/* A generic tool (mock-up) looks like what it places: dashed, italic. */
+.ua-outil-generique .ua-outil-icone {
+  outline: 1px dashed var(--ua-texte-secondaire);
+  outline-offset: 1px;
+  border-radius: var(--ua-rayon-sm);
+}
+
+.ua-outil-generique .ua-outil-libelle {
+  font-style: italic;
+}
+
 .ua-toolbox-statut {
   min-height: 18px;
   font-size: 0.78rem;
@@ -691,6 +702,21 @@
 .ua-grille-intro {
   font-size: 0.875rem;
   margin-bottom: 12px;
+}
+
+/* What a generic element or a link drawn only is: a dashed badge. */
+.ua-grille-generique {
+  display: inline-block;
+  padding: 2px 8px;
+  border: 1px dashed var(--ua-bordure-forte);
+  border-radius: var(--ua-rayon-sm);
+  font-size: 0.8rem;
+  font-style: italic;
+  color: var(--ua-texte-secondaire);
+}
+
+.ua-grille-actions {
+  flex-wrap: wrap;
 }
 
 .ua-grille-ligne {

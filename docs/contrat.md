@@ -37,8 +37,8 @@ elements: [ APP-BOUTIQUE, OBJ-COMMANDE ]        # clés retenues
 relationships: [ REL-BOUTIQUE-ECRIT-COMMANDE ]
 vues:
   - id: VUE-COOPERATION
-    noeuds: [ … ]             # nœuds (id propre, clé de l'objet), imbrication, notes, cadres
-    connexions: [ … ]
+    noeuds: [ … ]             # nœuds (id propre, clé de l'objet), imbrication, notes, cadres, génériques
+    connexions: [ … ]         # relations posées, liens dessinés seulement
 ```
 
 - Le **type** d'un objet est un type de l'hôte ; son schéma (`types`)
@@ -63,7 +63,11 @@ chaque entrée nomme l'élément en cause. Contrôles à la lecture :
    nœud inconnu ;
 4. un document dont aucun objet n'est retenu ;
 5. une entrée du graphique sans nœud ou connexion correspondant
-   (**ignorée et signalée** en avertissement, sans refus).
+   (**ignorée et signalée** en avertissement, sans refus) ;
+6. une relation posée sur un élément générique
+   (`connexion-relation-generique`), ou un lien dessiné seulement qui
+   touche une note ou un cadre (`connexion-generique-extremite`) — voir
+   « Éléments génériques (maquette) ».
 
 ## Délégués (fonctions fournies par l'hôte)
 
@@ -75,6 +79,8 @@ interface Delegates {
   connect?(cleSource, cleCible): ConnectResult | null | Promise<ConnectResult | null>;
   search?(texte: string, candidats: SearchCandidate[]): ObjectKey[] | Promise<ObjectKey[]>;
   paste?(keys: ObjectKey[], context: { pointDeVue?, vueId?, elements?, elementsVue? }): PasteResult | Promise<PasteResult>;
+  allowedGenericRelations?(source: LinkEnd, cible: LinkEnd): AllowedRelationType[] | Promise<AllowedRelationType[]>;
+  attach?(generique: Generic, context: { pointDeVue?, vueId?, elements?, elementsVue? }): DropResult | null | Promise<DropResult | null>;
 }
 ```
 
@@ -100,6 +106,10 @@ interface Delegates {
 - **`paste`** (facultatif) : décide de ce qu'un collage pose dans la
   vue cible (point de vue, objets supprimés) et en rend les données
   actuelles ; voir « Collage contrôlé par l'hôte » plus bas.
+- **`allowedGenericRelations`** et **`attach`** (facultatifs) : les
+  relations permises d'un lien tracé avec un élément générique, et le
+  choix de l'objet qui remplace un élément générique ; voir « Éléments
+  génériques (maquette) » plus bas.
 
 Le composant n'invente jamais ce qu'un délégué aurait dû répondre : un
 délégué absent désactive l'interaction correspondante. Les délégués
@@ -135,6 +145,8 @@ L'élément personnalisé porte le même contrat que la façade
 | `copy()` | retient la sélection pour un collage, comme Ctrl + C ; rend le nombre d'objets copiés (voir ci-dessous) |
 | `paste(position?)` | colle ce qui est copié dans la vue affichée, comme Ctrl + V ; rend une promesse du compte rendu (voir ci-dessous) |
 | `canPaste()` | dit si `paste()` collerait (pour griser un bouton de l'hôte) |
+| `attachGeneric(nodeId)` | « Rattacher à un objet » sur un élément générique ; rend une promesse de booléen (voir « Éléments génériques ») |
+| `associateLink(connectionId)` | « Associer à une relation » sur un lien dessiné seulement (voir « Éléments génériques ») |
 | `editor` (propriété) | la façade `UrbanArchimateEditor` sous-jacente |
 
 **Cadrer : `fit(options?)`.** Centre le dessin de la vue affichée sur
@@ -281,8 +293,10 @@ de l'hôte.
   - Un élément déjà dans la vue n'y est pas posé une seconde fois :
     les relations collées se branchent sur lui. Une relation n'est
     posée que si ses deux extrémités sont dans la vue après le
-    collage ; sinon elle est laissée de côté. Les notes et les cadres
-    sont collés comme de nouveaux, avec leur texte.
+    collage ; sinon elle est laissée de côté. Les notes, les cadres et
+    les éléments génériques sont collés comme de nouveaux, avec leur
+    texte ; un lien dessiné seulement l'est quand ses deux extrémités
+    sont copiées.
   - Les relations collées sont des relations existantes : jamais
     dans `nouvellesRelations`. `save()` rend les nouveaux nœuds dans
     le graphique de la vue, sans identifiant en double.
@@ -296,6 +310,7 @@ de l'hôte.
       placed: ObjectKey[];         // éléments et relations posés
       notes: number;               // notes collées
       frames: number;              // cadres collés
+      generics: number;            // éléments génériques et liens dessinés collés
       alreadyInView: ObjectKey[];  // déjà dans la vue : pas reposés
       refused: PasteIssue[];       // refusés par l'hôte
       skipped: PasteIssue[];       // laissés de côté par le composant
@@ -384,6 +399,76 @@ Le module Python sert l'élément et ses fichiers au chemin choisi :
 `urban-archimate.js`, les types TypeScript (`types/`), le JSON Schema,
 et les licences (`LICENSE`, `NOTICE`, `THIRD-PARTY-LICENSES.txt` ;
 voir [licences.md](./licences.md)).
+
+## Éléments génériques (maquette)
+
+Un **élément générique** est une boîte typée rattachée à **aucun objet**
+de l'hôte : il sert à faire une maquette avant de créer les vrais
+objets. Un **lien dessiné seulement** est une connexion sans relation
+derrière elle : un type de relation et un libellé facultatif. Comme les
+notes et les cadres, ils n'existent que dans la vue : jamais dans
+`elements`, `relationships`, `documents` ni `nouvellesRelations`.
+
+```yaml
+vues:
+  - id: VUE-PARCOURS
+    noeuds:
+      - { id: NA, element: PRC-PRISE-COMMANDE }
+      - id: NG
+        generique: { type: processus-de-vente, archimate: BusinessProcess, nom: Évaluer la demande }
+    connexions:
+      - id: CG
+        de: NA
+        vers: NG
+        generique: { type: declenchement, archimate: Triggering, nom: puis }
+```
+
+- `generique.type` est le type de l'hôte (celui qu'aurait l'objet),
+  `generique.archimate` le type ArchiMate dessiné, `generique.nom` le
+  nom affiché (facultatif). Un nœud porte exactement un de `element`,
+  `note`, `cadre`, `generique` ; une connexion exactement un de
+  `relationship`, `generique`. Un modèle sans générique se lit et
+  s'enregistre comme avant.
+- Un élément générique s'imbrique et contient d'autres éléments comme
+  un élément réel. Une relation (`relationship`) ne peut pas toucher un
+  élément générique ; un lien dessiné ne touche pas une note ni un
+  cadre.
+- **Boîte à outils** : un outil qui porte
+  `generique: { type, archimate }` pose un élément générique de ce
+  type, nommé d'après le `libelle` de l'outil, **sans appeler** `drop`
+  (sa `cle` ne sert qu'à l'identifier). C'est l'hôte qui décide de
+  proposer ces outils (par exemple un groupe « Maquette », un par
+  type). Le nom se change par double-clic, comme une note.
+- **Reconnaissable** : contour en pointillés et marque « maquette »
+  en bas à droite, dans le dessin comme dans les exports SVG et PNG,
+  aux couleurs du thème (`--ua-notation-relation` pour la marque).
+- **Relier** : quand une extrémité au moins est générique, le
+  composant appelle `allowedGenericRelations(source, cible)` — chaque
+  extrémité est un `LinkEnd` `{ type, archimate, cle? }` (la `cle`
+  seulement pour un objet) — puis fait choisir dans la grille le type
+  de relation et un libellé facultatif. Sans ce délégué, un élément
+  générique ne se relie pas (message).
+- **Rattacher à un objet** : la grille d'un élément générique propose
+  « Rattacher à un objet » (aussi `attachGeneric(nodeId)`). Le
+  composant appelle `attach(generique, contexte)` ; l'hôte fait choisir
+  l'objet dans sa propre fenêtre et le rend comme une pose
+  (`DropResult`), ou `null` pour annuler. L'objet prend la place du
+  générique — même nœud, même place, même taille ; ses liens et ses
+  enfants restent. Refusé, sans rien changer, si l'objet est dessiné
+  d'un autre type ArchiMate. Sans ce délégué, le bouton est grisé.
+- **Associer un lien à une relation** : sur un lien dessiné dont les
+  deux extrémités sont des objets, la grille propose « Associer à une
+  relation » (aussi `associateLink(connectionId)`) : la fenêtre de
+  liaison habituelle s'ouvre (délégué `connect`, ou formulaire de
+  nouvelle relation avec `allowedRelations`) ; la relation choisie
+  remplace le lien, avec son tracé. Une nouvelle relation part dans
+  `nouvellesRelations` comme un tracé ordinaire.
+- **Annuler / refaire** couvre la pose, le renommage, le tracé, le
+  rattachement et l'association (chacun un seul pas).
+- **Exports** : Mermaid et PlantUML montrent un élément générique comme
+  un élément de son type marqué « maquette » ; l'échange Open Group
+  lui donne un élément de son type portant la propriété `maquette`
+  (`true`). Un lien dessiné s'exporte comme une relation de son type.
 
 ## Exports (standard urban-*)
 
@@ -536,9 +621,10 @@ attributs de base. Une valeur facultative vide n'est pas envoyée.
   `viewElementId`, `kind` — `node`, `connection`, `note`, `cadre`, ou
   `null` quand la sélection est vide), la liste complète `elements`
   (une entrée par élément sélectionné, dans l'ordre de la sélection,
-  chacune avec `cle` — absente pour une note ou un cadre —,
-  `viewElementId` et `kind`), et `count`, le nombre d'éléments
-  sélectionnés (`elements.length`).
+  chacune avec `cle` — absente pour une note, un cadre ou un élément
+  générique —, `viewElementId`, `kind`, et `generique: true` pour un
+  élément générique ou un lien dessiné seulement), et `count`, le
+  nombre d'éléments sélectionnés (`elements.length`).
 - **Étiquettes des relations** : une connexion dont la relation a un
   nom l'affiche au milieu de la ligne ; pas de nom, pas d'étiquette.
   Le schéma d'un type de relation peut porter **`x-etiquettes`**, une
