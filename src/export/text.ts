@@ -7,7 +7,9 @@
  * not carried over: Mermaid and PlantUML lay out themselves. A node
  * or connection that does not resolve (object gone, unknown
  * relationship) is skipped and counted; notes are not exported and
- * are counted.
+ * are counted. A generic element (mock-up) is exported as an element
+ * of its type marked « maquette »; a link drawn only, as a relation of
+ * its type.
  *
  * Reference behavior: the Mermaid and PlantUML exports Ossie-studio
  * produced server side (tickets Ossie db06b8e6 and 410c205e), as
@@ -66,6 +68,9 @@ interface ElementItem {
   name: string;
   type: string;
   children: Item[];
+
+  /** A generic element (mock-up): attached to no object. */
+  maquette?: boolean;
 }
 
 interface FrameItem {
@@ -85,6 +90,9 @@ interface Edge {
   accessType?: string;
   directed: boolean;
 }
+
+/** The mark of a generic element in the text exports. */
+const MAQUETTE = 'maquette';
 
 function layerOf(type: string) {
   const info = FULL_ELEMENT_MAP.get(type) as { layer?: string } | undefined;
@@ -155,6 +163,29 @@ function readView(model: HydratedModel, vue: ModelView) {
         continue;
       }
 
+      if (node.generique) {
+        const item: ElementItem = {
+          kind: 'element',
+          alias: alias('e', node.id),
+          name: node.generique.nom || '',
+          type: node.generique.archimate,
+          children: [],
+          maquette: true
+        };
+
+        aliasOf.set(node.id, item.alias);
+        count(counts.exported, 'element');
+
+        if (item.type === 'Grouping') {
+          item.children = visit(node.enfants);
+          items.push(item);
+        } else {
+          items.push(item, ...visit(node.enfants));
+        }
+
+        continue;
+      }
+
       const element = node.element ? elements.get(node.element) : undefined;
 
       if (!element) {
@@ -197,9 +228,35 @@ function readView(model: HydratedModel, vue: ModelView) {
   const edges: Edge[] = [];
 
   for (const connexion of vue.connexions || []) {
-    const relation = relationships.get(connexion.relationship);
     let source = aliasOf.get(connexion.de);
     let target = aliasOf.get(connexion.vers);
+
+    if (connexion.generique) {
+      if (!source || !target) {
+        count(counts.skipped, 'relation');
+        warnings.push({
+          code: 'EXPORT_RELATION_UNRESOLVED',
+          message: `connexion ${ connexion.id } : extrémité introuvable, non exportée`,
+          itemId: connexion.id
+        });
+        continue;
+      }
+
+      edges.push({
+        source,
+        target,
+        type: connexion.generique.archimate,
+        name: connexion.generique.nom || '',
+        directed: connexion.generique.archimate !== 'Association'
+      });
+
+      count(counts.exported, 'relation');
+      continue;
+    }
+
+    const relation = connexion.relationship !== undefined
+      ? relationships.get(connexion.relationship)
+      : undefined;
 
     if (!relation || !source || !target) {
       count(counts.skipped, 'relation');
@@ -307,7 +364,11 @@ function mermaidLabel(item: ElementItem): string {
     return ' ';
   }
 
-  return `${ mermaidText(item.name) }<br/><small>${ mermaidText(typeNameOf(item.type)) }</small>`;
+  const type = item.maquette
+    ? `${ typeNameOf(item.type) } · ${ MAQUETTE }`
+    : typeNameOf(item.type);
+
+  return `${ mermaidText(item.name) }<br/><small>${ mermaidText(type) }</small>`;
 }
 
 function mermaidEdge(edge: Edge): string {
@@ -327,6 +388,7 @@ export function exportMermaid(model: HydratedModel, vue: ModelView, version: str
     'flowchart LR'
   ];
   const classes = new Map<string, string[]>();
+  const maquettes: string[] = [];
 
   // a frame, or a grouping with children, becomes a subgraph whose id
   // is the item alias: relationships to a grouping still have an end
@@ -351,6 +413,10 @@ export function exportMermaid(model: HydratedModel, vue: ModelView, version: str
 
     const key = isJunction(item.type) ? 'jonction' : (layerOf(item.type)?.key || 'autre');
     classes.set(key, [ ...(classes.get(key) || []), item.alias ]);
+
+    if (item.maquette) {
+      maquettes.push(item.alias);
+    }
   };
 
   write(items, '  ');
@@ -364,6 +430,12 @@ export function exportMermaid(model: HydratedModel, vue: ModelView, version: str
       lines.push(`  classDef ${ key } ${ LAYER_STYLES[ key ] }`);
       lines.push(`  class ${ classes.get(key)!.join(',') } ${ key }`);
     }
+  }
+
+  // generic elements: dashed outline, on top of their layer color
+  if (maquettes.length) {
+    lines.push(`  classDef ${ MAQUETTE } stroke-dasharray:5 4`);
+    lines.push(`  class ${ maquettes.join(',') } ${ MAQUETTE }`);
   }
 
   return { content: `${ lines.join('\n') }\n`, counts, warnings };
@@ -453,7 +525,9 @@ export function exportPlantUml(model: HydratedModel, vue: ModelView): TextExport
         });
       }
 
-      const label = isJunction(item.type) ? ' ' : plantumlText(item.name);
+      const label = isJunction(item.type)
+        ? ' '
+        : plantumlText(item.maquette ? `${ item.name }\n«${ MAQUETTE }»` : item.name);
 
       if (item.children.length) {
         lines.push(`${ indent }${ macro }(${ item.alias }, "${ label }") {`);

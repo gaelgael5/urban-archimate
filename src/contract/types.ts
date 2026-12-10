@@ -195,7 +195,26 @@ export interface RulesFile {
 // Model document
 // ---------------------------------------------------------------------------
 
-/** A node of a view: places an object, a note or a group frame. */
+/**
+ * A generic element or link (mock-up): drawn with a type, attached to
+ * no object of the host. It only exists in the view, like a note.
+ */
+export interface Generic {
+
+  /** Host type slug (the `type` an object of this type would have). */
+  type: string;
+
+  /** ArchiMate type it is drawn as (BusinessProcess, Triggering...). */
+  archimate: string;
+
+  /** Name shown in the drawing (an element: its box; a link: its label). */
+  nom?: string;
+}
+
+/**
+ * A node of a view: places an object, a note, a group frame or a
+ * generic element.
+ */
 export interface ViewNode {
 
   /** Node id, distinct from the object key (an object may appear twice). */
@@ -210,18 +229,28 @@ export interface ViewNode {
   /** Label of a group frame (view-only element). */
   cadre?: string;
 
+  /** Generic element: a typed box attached to no object (view-only). */
+  generique?: Generic;
+
   /** Nested nodes. */
   enfants?: ViewNode[];
 }
 
-/** A connection of a view: places a relation between two nodes. */
+/**
+ * A connection of a view: places a relation between two nodes, or a
+ * link drawn only (`generique`, no relation behind it). Exactly one of
+ * `relationship` and `generique`.
+ */
 export interface ViewConnection {
 
   /** Connection id. */
   id: string;
 
   /** Key of the relation placed by this connection. */
-  relationship: ObjectKey;
+  relationship?: ObjectKey;
+
+  /** Link drawn only: a relation type, no relation object (view-only). */
+  generique?: Generic;
 
   /** Source node id. */
   de: string;
@@ -368,13 +397,22 @@ export interface GraphicsFile {
 /** One tool of the toolbox. */
 export interface Tool {
 
-  /** Key passed back to the drop delegate. */
+  /**
+   * Key passed back to the drop delegate (for a generic tool, an
+   * identifier of the host's own: no delegate is called).
+   */
   cle: string;
 
   libelle: string;
 
   /** Icon provided by the host: an URL or inline SVG markup. */
   icone?: string;
+
+  /**
+   * A generic tool: dropping it calls no delegate and places a generic
+   * element of this type, named `libelle`, attached to no object.
+   */
+  generique?: { type: string, archimate: string };
 }
 
 /** A group of tools. */
@@ -411,6 +449,19 @@ export interface DropResult {
 
   /** Rule block for this type, if not already known to the component. */
   regles?: RuleBlock;
+}
+
+/** One end of a link drawn with a generic element. */
+export interface LinkEnd {
+
+  /** Host type slug of the end. */
+  type: string;
+
+  /** ArchiMate type of the end. */
+  archimate: string;
+
+  /** Key of the object, when the end is an object (not generic). */
+  cle?: ObjectKey;
 }
 
 /** One relation type allowed between two objects. */
@@ -490,6 +541,29 @@ export interface Delegates {
     keys: ObjectKey[],
     context: ToolboxContext
   ) => Promise<PasteResult> | PasteResult;
+
+  /**
+   * Relation types allowed for a link drawn only, when at least one end
+   * is a generic element (no key to give `allowedRelations` or
+   * `connect`): called once per gesture with the type of each end, and
+   * its key when the end is an object. Without this delegate, a generic
+   * element cannot be linked.
+   */
+  allowedGenericRelations?: (
+    source: LinkEnd,
+    cible: LinkEnd
+  ) => Promise<AllowedRelationType[]> | AllowedRelationType[];
+
+  /**
+   * « Rattacher à un objet » on a generic element: the host chooses the
+   * object (its own dialog), and returns it like a drop. The object
+   * takes the place of the generic element, same place, same size; its
+   * links and nested elements stay. `null` cancels.
+   */
+  attach?: (
+    generique: Generic,
+    context: ToolboxContext
+  ) => Promise<DropResult | null> | DropResult | null;
 }
 
 /** What the host returns when a paste is delegated to it. */
@@ -551,6 +625,9 @@ export interface PasteReport {
   /** How many notes and group frames were pasted (new ones). */
   notes: number;
   frames: number;
+
+  /** How many generic elements and links drawn only were pasted (new ones). */
+  generics: number;
 
   /**
    * Copied objects the view already placed: not placed a second time;
@@ -637,6 +714,12 @@ export interface SelectionElement {
 
   /** 'node' | 'connection' | 'note' | 'cadre'. */
   kind: string;
+
+  /**
+   * True for a generic element (kind 'node') or a link drawn only (kind
+   * 'connection'): attached to no object, so no `cle`.
+   */
+  generique?: boolean;
 }
 
 /** Emitted whenever the selection changes. */
@@ -650,6 +733,9 @@ export interface SelectionEvent {
 
   /** Kind of the FIRST selected element, null when cleared. */
   kind?: string | null;
+
+  /** True when the FIRST selected element is generic (see SelectionElement). */
+  generique?: boolean;
 
   /** Every selected element, in diagram selection order. */
   elements: SelectionElement[];

@@ -39,6 +39,17 @@ describe('exchange — Open Group export', () => {
     expect(xml).toContain('xsi:type="Label"');
   });
 
+  it('marks the generic elements and links drawn only (maquette)', () => {
+    const xml = exportExchange(withGenerics());
+
+    expect(xml).toContain('identifier="id-generique-vue-cooperation-ng"');
+    expect(xml).toContain('<name xml:lang="fr">Futur outil</name>');
+    expect(xml).toContain('identifier="id-generique-vue-cooperation-cg"');
+    expect(xml).toContain('elementRef="id-generique-vue-cooperation-ng"');
+    expect(xml).toContain('relationshipRef="id-generique-vue-cooperation-cg"');
+    expect(xml).toContain('<name xml:lang="fr">maquette</name>');
+  });
+
   it('is valid against the official XSD 3.1 (critère 4)', () => {
     if (!hasXmllint()) {
       // CI installs libxml2-utils; locally the check needs xmllint
@@ -46,28 +57,47 @@ describe('exchange — Open Group export', () => {
       return;
     }
 
-    const xml = exportExchange(parseYaml(exampleYaml));
-
-    const dir = mkdtempSync(join(tmpdir(), 'ua-exchange-'));
-    const file = join(dir, 'model.xml');
-    writeFileSync(file, xml);
-
-    // throws (non-zero exit) when invalid
-    const output = execFileSync('xmllint', [
-      '--noout',
-      '--schema', join(XSD_DIR, 'archimate3_Diagram.xsd'),
-      file
-    ], {
-      encoding: 'utf8',
-      stdio: [ 'ignore', 'pipe', 'pipe' ],
-      env: {
-        ...process.env,
-
-        // resolve the xml.xsd import offline
-        XML_CATALOG_FILES: join(XSD_DIR, 'catalog.xml')
-      }
-    });
-
-    expect(output).toBe('');
+    for (const model of [ parseYaml(exampleYaml), withGenerics() ]) {
+      validateXsd(exportExchange(model));
+    }
   });
 });
+
+/** The example with a generic element and a link drawn only. */
+function withGenerics() {
+  const model = parseYaml(exampleYaml);
+  const vue = model.vues[ 0 ];
+
+  vue.noeuds.push({ id: 'NG',
+    generique: { type: 'application', archimate: 'ApplicationComponent', nom: 'Futur outil' } });
+  vue.connexions.push({ id: 'CG', de: 'N1', vers: 'NG',
+    generique: { type: 'flux', archimate: 'Flow', nom: 'alimente' } });
+
+  model.graphique.data.vues[ 'VUE-COOPERATION' ].noeuds.NG = { x: 600, y: 300, l: 150, h: 60 };
+
+  return model;
+}
+
+function validateXsd(xml) {
+  const dir = mkdtempSync(join(tmpdir(), 'ua-exchange-'));
+  const file = join(dir, 'model.xml');
+  writeFileSync(file, xml);
+
+  // throws (non-zero exit) when invalid
+  const output = execFileSync('xmllint', [
+    '--noout',
+    '--schema', join(XSD_DIR, 'archimate3_Diagram.xsd'),
+    file
+  ], {
+    encoding: 'utf8',
+    stdio: [ 'ignore', 'pipe', 'pipe' ],
+    env: {
+      ...process.env,
+
+      // resolve the xml.xsd import offline
+      XML_CATALOG_FILES: join(XSD_DIR, 'catalog.xml')
+    }
+  });
+
+  expect(output).toBe('');
+}

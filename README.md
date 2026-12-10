@@ -28,7 +28,9 @@ files.
 - **Property grid** driven by the type schema (or hidden, so the host
   plugs in its own).
 - **Several views** per model, with tabs; configurable **labels on
-  relationships** (values, colors, background, margins, width).
+  relationships** (values, colors, background, margins, width),
+  easy to recognize: clicking a label selects its relationship, and the
+  selected relationship highlights all its labels.
 - **Exports done by the component** (urban-* export standard): SVG and
   PNG of a view, Mermaid and PlantUML of a view, Open Group exchange
   format (XSD 3.1) of the model — even when the component is hidden or
@@ -49,6 +51,12 @@ files.
   (viewpoint, deleted objects) and gives the current data. **Without
   it, a paste places only the objects already loaded in the model,
   with no viewpoint check.**
+- **Generic elements (mock-up)**: a typed box attached to no object,
+  dashed and marked "maquette" (also in the image exports), to draw a
+  view before the real objects exist; links drawn only between them.
+  Later, the grid attaches a generic element to an object chosen by
+  the host (same place, its links stay) and associates a drawn link
+  with a real relationship.
 - Read-only mode, theme through CSS variables (`--ua-*`).
 
 ## Install and use
@@ -58,7 +66,7 @@ ships the built JS, the TypeScript types of the contract, the JSON
 Schema of the hydrated model and the license notices.
 
 ```bash
-pip install urban-archimate==0.8.0
+pip install urban-archimate==0.9.0
 ```
 
 ```python

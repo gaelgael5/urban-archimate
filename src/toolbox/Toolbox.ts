@@ -3,11 +3,20 @@ import type { ToolGroup } from '../contract/types.ts';
 /** A tool armed for placement. */
 export interface ArmedTool {
 
-  /** 'host' (drop delegate) | 'note' | 'cadre'. */
+  /**
+   * 'host' (drop delegate) | 'generic' (generic element, no delegate)
+   * | 'note' | 'cadre'.
+   */
   kind: string;
 
-  /** Tool key (host tools). */
+  /** Tool key (host and generic tools). */
   cle?: string;
+
+  /** Type of a generic tool. */
+  generique?: { type: string, archimate: string };
+
+  /** Label of the tool (the default name of a generic element). */
+  libelle?: string;
 }
 
 export interface ToolboxOptions {
@@ -275,7 +284,14 @@ export class Toolbox {
         group.id || group.libelle || '',
         group.libelle || group.id,
         (group.outils || []).map((outil) => ({
-          tool: { kind: 'host', cle: outil.cle } as ArmedTool,
+          tool: (outil.generique
+            ? {
+              kind: 'generic',
+              cle: outil.cle,
+              libelle: outil.libelle,
+              generique: { type: outil.generique.type, archimate: outil.generique.archimate }
+            }
+            : { kind: 'host', cle: outil.cle }) as ArmedTool,
           libelle: outil.libelle,
           icone: outil.icone
         })));
@@ -395,6 +411,11 @@ export class Toolbox {
         button.dataset.cle = entry.tool.cle;
       }
       button.dataset.kind = entry.tool.kind;
+
+      // a generic tool (mock-up) looks like what it places: dashed
+      if (entry.tool.kind === 'generic') {
+        button.classList.add('ua-outil-generique');
+      }
 
       const icon = document.createElement('span');
       icon.className = 'ua-outil-icone';

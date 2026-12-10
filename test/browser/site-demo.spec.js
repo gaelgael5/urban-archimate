@@ -55,7 +55,13 @@ describe('page de démonstration — l\'hôte boutique en ligne', () => {
   it('la boîte à outils de la démo fournit groupes, libellés, icônes et clés', () => {
     const groupes = toolbox();
 
-    expect(groupes.length).toBe(4);
+    expect(groupes.length).toBe(5);
+
+    // the generic tools (mock-up): one per element type, typed
+    const maquette = groupes.find((groupe) => groupe.id === 'maquette');
+    expect(maquette.outils.length).toBe(10);
+    expect(maquette.outils.find((outil) => outil.cle === 'GENERIQUE-PROCESSUS-DE-VENTE').generique)
+      .toEqual({ type: 'processus-de-vente', archimate: 'BusinessProcess' });
 
     const jonctions = groupes.find((groupe) => groupe.id === 'jonctions');
     expect(jonctions.outils.map((outil) => outil.cle)).toEqual(
@@ -69,6 +75,26 @@ describe('page de démonstration — l\'hôte boutique en ligne', () => {
       expect(outil.libelle).toBeTruthy();
       expect(outil.icone).toContain('<svg');
     }
+  });
+
+  it('maquette : relations permises par type, rattachement par le choix de la page', async () => {
+    const choose = vi.fn(async (generique, candidats) => candidats[ 0 ].cle);
+    const demoDelegates = delegates(choose);
+
+    expect(demoDelegates.allowedGenericRelations(
+      { type: 'processus-de-vente', archimate: 'BusinessProcess' },
+      { type: 'document-metier', archimate: 'BusinessObject', cle: 'OBJ-COMMANDE' }
+    ).map((type) => type.type)).toEqual([ 'acces' ]);
+
+    const result = await demoDelegates.attach(
+      { type: 'processus-de-vente', archimate: 'BusinessProcess', nom: 'Évaluer' });
+
+    expect(choose).toHaveBeenCalledTimes(1);
+    expect(choose.mock.calls[ 0 ][ 1 ].every((objet) => objet.type === 'processus-de-vente')).toBe(true);
+    expect(result.objet.data.type).toBe('processus-de-vente');
+
+    // without a chooser, the page offers no attach
+    expect(delegates().attach).toBeUndefined();
   });
 
   it('poser un objet depuis la boîte appelle le délégué de la démo et l\'affiche (critère 2)', async () => {

@@ -9,7 +9,7 @@
 import type { HydratedModel, ModelView, ViewNode } from '../contract/types.ts';
 
 import type { ArchimateModelIR } from '../rules/engine.ts';
-import { archimateIdOf } from '../rules/engine.ts';
+import { archimateIdOf, genericIdOf } from '../rules/engine.ts';
 
 import { resolveViewGeometry } from '../model/geometry.ts';
 
@@ -39,7 +39,10 @@ export function internalConnectionId(vueId: string, connexionId: string): string
  * Builds the moddle tree for a hydrated model whose rules produced
  * `ir`. Each view element carries `hostNodeId` (the node id of the
  * model document) and, for element nodes, `hostKey` (the object key),
- * so the save path can go back to the document form.
+ * so the save path can go back to the document form. A generic element
+ * or a link drawn only carries `hostGeneric` instead of `hostKey`: its
+ * ArchiMate concept exists for the drawing and the exports, never for
+ * the host.
  */
 export function buildModdleModel(
     moddle: any,
@@ -128,12 +131,24 @@ export function buildModdleModel(
 
   const viewsByVueId = new Map<string, any>();
 
+  const generics = { elements: [] as any[], relationships: [] as any[] };
+
   const viewsList = (hydrated.vues || []).map((vue) => {
-    const view = buildView(moddle, hydrated, vue, conceptByKey, track);
+    const view = buildView(moddle, hydrated, vue, conceptByKey, track, generics);
     viewsByVueId.set(vue.id, view);
 
     return view;
   });
+
+  for (const concept of generics.elements) {
+    elementsNode.get('baseElements').push(concept);
+    concept.$parent = elementsNode;
+  }
+
+  for (const concept of generics.relationships) {
+    relationshipsNode.get('relationships').push(concept);
+    concept.$parent = relationshipsNode;
+  }
 
   const diagrams = moddle.create('archimate:Diagrams', { viewsList });
   const views = moddle.create('archimate:Views', { diagrams });
@@ -167,7 +182,8 @@ function buildView(
     hydrated: HydratedModel,
     vue: ModelView,
     conceptByKey: Map<string, any>,
-    track: (element: any) => any
+    track: (element: any) => any,
+    generics: { elements: any[], relationships: any[] }
 ): any {
 
   const geometry = resolveViewGeometry(vue, hydrated.graphique.data);
@@ -200,6 +216,18 @@ function buildView(
     if (noeud.element) {
       attrs.type = 'Element';
       attrs.elementRef = conceptByKey.get(noeud.element);
+    } else if (noeud.generique) {
+      // generic element: its own concept, typed, attached to no object
+      const concept = track(moddle.create('archimate:BaseElement', {
+        id: genericIdOf(vue.id, noeud.id),
+        type: noeud.generique.archimate,
+        name: noeud.generique.nom || ''
+      }));
+
+      generics.elements.push(concept);
+
+      attrs.type = 'Element';
+      attrs.elementRef = concept;
     } else if (noeud.note !== undefined) {
       attrs.type = 'Label';
       attrs.label = noeud.note;
@@ -215,6 +243,11 @@ function buildView(
 
     if (noeud.element) {
       node.hostKey = noeud.element;
+    } else if (noeud.generique) {
+      node.hostGeneric = {
+        type: noeud.generique.type,
+        archimate: noeud.generique.archimate
+      };
     }
 
     node.$parent = parent;
@@ -247,7 +280,22 @@ function buildView(
       continue; // the loader refuses such models; defensive here
     }
 
-    const relationshipRef = conceptByKey.get(connexion.relationship);
+    let relationshipRef;
+
+    if (connexion.generique) {
+      // link drawn only: its own relationship concept, no host object
+      relationshipRef = track(moddle.create('archimate:Relationship', {
+        id: genericIdOf(vue.id, connexion.id),
+        type: connexion.generique.archimate,
+        name: connexion.generique.nom || '',
+        source: sourceNode.elementRef,
+        target: targetNode.elementRef
+      }));
+
+      generics.relationships.push(relationshipRef);
+    } else {
+      relationshipRef = conceptByKey.get(connexion.relationship!);
+    }
 
     const connection = track(moddle.create('archimate:Connection', {
       id: internalConnectionId(vue.id, connexion.id),
@@ -258,7 +306,16 @@ function buildView(
     }));
 
     connection.hostConnexionId = connexion.id;
-    connection.hostKey = connexion.relationship;
+
+    if (connexion.generique) {
+      connection.hostGeneric = {
+        type: connexion.generique.type,
+        archimate: connexion.generique.archimate
+      };
+    } else {
+      connection.hostKey = connexion.relationship;
+    }
+
     connection.$parent = view;
 
     const geometrie = connectionGeometries[ connexion.id ] || {};
