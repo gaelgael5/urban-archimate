@@ -29,7 +29,9 @@ de ces objets. Il ne touche jamais au disque : c'est l'hôte qui lit et
 - **Grille de propriétés** pilotée par le schéma du type (ou masquée,
   pour que l'hôte branche la sienne).
 - **Plusieurs vues** par modèle, avec des onglets ; **étiquettes des
-  relations** configurables (valeurs, couleurs, fond, marges, largeur).
+  relations** configurables (valeurs, couleurs, fond, marges, largeur),
+  reconnaissables : cliquer une étiquette sélectionne sa relation, et
+  la relation sélectionnée met toutes ses étiquettes en évidence.
 - **Exports faits par le composant** (standard d'export urban-*) : SVG
   et PNG d'une vue, Mermaid et PlantUML d'une vue, format d'échange
   Open Group (XSD 3.1) du modèle — même quand le composant est masqué

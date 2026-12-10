@@ -663,6 +663,22 @@ attributes. An empty optional value is not sent.
   absent, and an out-of-range `largeur` is clamped into range, without
   refusing the model: checking the values is the host's job.
 
+  **Recognizing the labels of a relation.** A relation label is never
+  selected on its own: selecting it (click, Ctrl + click, Shift +
+  click, lasso, end of a drag) selects its relation, like a click on
+  the line, even when the label was moved far from its line. The
+  property grid and the `selection` event therefore give the relation
+  (`kind: 'connection'`). Every label of the selected relations, and
+  only those, takes the selection outline (color `--ua-accent`) and
+  comes to the foreground; the line gets a halo of the same color.
+  Hovering a relation (its line or one of its labels) shows a fainter
+  preview: dashed outline, light halo. Dragging a label still moves
+  it, alone. When a single relation is selected, each of its labels
+  keeps its width handles. This highlight is display only: nothing is
+  saved, no `changed`, nothing to undo, and it never shows in the SVG
+  and PNG exports. It also works in read-only mode, where a selected
+  element now gets the same outline as in edit mode.
+
 - **Multiple selection**: Shift + click or Ctrl + click (Cmd + click
   on macOS) adds an element to the selection or removes it; Shift +
   drag on the background draws a lasso. The following gestures (move,

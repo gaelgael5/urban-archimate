@@ -236,6 +236,45 @@
   font-family: var(--ua-police-diagramme);
 }
 
+/*
+ * Relation labels: the labels of a selected relation take the selection
+ * outline and the line a halo; the hovered relation (its line or one of
+ * its labels) shows the same, fainter. Outlines and halos only exist for
+ * interaction: the SVG and PNG exports drop them.
+ */
+.ua-editeur .djs-shape.ua-etiquette-liee .djs-outline {
+  visibility: visible;
+  stroke: var(--ua-accent);
+  stroke-width: 2px;
+}
+
+.ua-editeur .djs-shape.ua-relation-apercue:not(.ua-etiquette-liee) .djs-outline {
+  visibility: visible;
+  stroke: var(--ua-accent);
+  stroke-width: 1px;
+  stroke-dasharray: 3 2;
+}
+
+.ua-editeur .ua-halo-relation {
+  fill: none;
+  stroke: var(--ua-accent);
+  stroke-width: 8px;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+  stroke-opacity: 0.3;
+  pointer-events: none;
+  visibility: hidden;
+}
+
+.ua-editeur .djs-connection.selected > .ua-halo-relation,
+.ua-editeur .djs-connection.ua-relation-apercue > .ua-halo-relation {
+  visibility: visible;
+}
+
+.ua-editeur .djs-connection.ua-relation-apercue:not(.selected) > .ua-halo-relation {
+  stroke-opacity: 0.15;
+}
+
 /* --- toolbox -------------------------------------------------------- */
 
 .ua-toolbox {

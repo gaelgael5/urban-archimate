@@ -12,6 +12,7 @@ import { isMac } from 'diagram-js/lib/util/Mouse.js';
 
 import EditingModule from './editing-module.ts';
 import ImportCropModule from './import-crop-module.ts';
+import LabelHighlightModule from './label-highlight.ts';
 import { makeResizablePanel } from './resize.ts';
 import { ContextMenu, type ContextMenuEntry } from './context-menu.ts';
 import { Notice } from './notice.ts';
@@ -439,7 +440,7 @@ export class UrbanArchimateEditor {
 
     const editingModules = (modeler.prototype._modules as any[])
       .filter((module) => !excluded.has(module))
-      .concat([ EditingModule, ImportCropModule ]);
+      .concat([ EditingModule, ImportCropModule, LabelHighlightModule ]);
 
     // labels drawn in the diagram follow the host theme
     // (--ua-police-diagramme); the renderer also measures text with this
@@ -453,7 +454,7 @@ export class UrbanArchimateEditor {
     this._viewer = this._readOnly
       ? new (NavigatedViewer as any)({
         container: this._canvasHost,
-        additionalModules: [ ImportCropModule ],
+        additionalModules: [ ImportCropModule, LabelHighlightModule ],
         textRenderer,
         archimateNotation
       })

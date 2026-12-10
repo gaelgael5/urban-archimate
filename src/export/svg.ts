@@ -10,13 +10,16 @@
  *   labels), never from getBBox(), so a hidden viewer frames right;
  * - styles are inlined as presentation attributes from the computed
  *   style: no var(--…), no dependency on the page or component CSS;
- * - interaction artefacts (hit areas, outlines, handles) are removed;
+ * - interaction artefacts (hit areas, outlines, handles, relation
+ *   halos) are removed, and the drawing order is the one of the view,
+ *   whatever is selected;
  * - every id is renamed in document order (`ua-id-1`, …): the
  *   renderer names its markers with a color and a random suffix, so
  *   renaming makes the output valid XML and byte-stable.
  */
 
 import { boundsOf, viewElementsOf } from '../editor/drawing-bounds.ts';
+import { EXPORT_END, EXPORT_START, HALO_CLASS } from '../editor/label-highlight.ts';
 
 const SVG_NS = 'http://www.w3.org/2000/svg';
 
@@ -30,7 +33,7 @@ const TEXTS = new Set([ 'text', 'tspan', 'textPath' ]);
 
 /** Removed from the export: they only exist for interaction. */
 const ARTEFACTS = [
-  '.djs-hit', '.djs-outline', '.djs-dragger', '.djs-resizer',
+  '.djs-hit', '.djs-outline', '.djs-dragger', '.djs-resizer', `.${ HALO_CLASS }`,
   '.djs-bendpoint', '.djs-segment-dragger', '.djs-drop-preview',
   'foreignObject'
 ].join(', ');
@@ -414,11 +417,20 @@ export function serializeDiagramSvg(
   svg.appendChild(drawing);
 
   if (layer) {
-    const clone = layer.cloneNode(true) as Element;
-    inlineTree(layer, clone);
+    // the highlighted labels of a selection go back to their place in
+    // the drawing order while it is copied
+    const eventBus = viewer.get('eventBus');
+    eventBus.fire(EXPORT_START);
 
-    while (clone.firstChild) {
-      drawing.appendChild(clone.firstChild);
+    try {
+      const clone = layer.cloneNode(true) as Element;
+      inlineTree(layer, clone);
+
+      while (clone.firstChild) {
+        drawing.appendChild(clone.firstChild);
+      }
+    } finally {
+      eventBus.fire(EXPORT_END);
     }
   }
 

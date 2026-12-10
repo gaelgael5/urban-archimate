@@ -10,8 +10,10 @@ vues:
       N-LIVR: { x: 790, y: 130, l: 170, h: 70 }
       N-RETRAIT: { x: 790, y: 270, l: 170, h: 70 }
       N-SRV: { x: 460, y: 40, l: 170, h: 60 }
-      N-CMD: { x: 300, y: 330, l: 150, h: 60 }
+      N-CMD: { x: 270, y: 410, l: 150, h: 60 }
       N-NOTE: { x: 940, y: 40, l: 240, h: 60 }
     connexions:
       C-ECRIT:
-        libelle: { position: 0.5, dx: 0, dy: -10 }
+        libelle: { position: 0.4, dx: -75, dy: 0 }
+        libelles:
+          '1': { position: 0.6, dx: 60, dy: 0 }

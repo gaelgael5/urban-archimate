@@ -28,7 +28,9 @@ files.
 - **Property grid** driven by the type schema (or hidden, so the host
   plugs in its own).
 - **Several views** per model, with tabs; configurable **labels on
-  relationships** (values, colors, background, margins, width).
+  relationships** (values, colors, background, margins, width),
+  easy to recognize: clicking a label selects its relationship, and the
+  selected relationship highlights all its labels.
 - **Exports done by the component** (urban-* export standard): SVG and
   PNG of a view, Mermaid and PlantUML of a view, Open Group exchange
   format (XSD 3.1) of the model — even when the component is hidden or

@@ -677,6 +677,25 @@ attributs de base. Une valeur facultative vide n'est pas envoyée.
   hors bornes est ramenée dans les bornes, sans refuser le modèle :
   le contrôle des valeurs est à la charge de l'hôte.
 
+  **Reconnaître les étiquettes d'une relation.** Une étiquette de
+  relation n'est jamais sélectionnée seule : la sélectionner (clic,
+  Ctrl + clic, Maj + clic, lasso, fin d'un glisser) sélectionne sa
+  relation, comme un clic sur la ligne, même quand l'étiquette a été
+  déplacée loin de sa ligne. La grille de propriétés et l'événement
+  `selection` donnent donc la relation (`kind: 'connection'`). Toutes
+  les étiquettes des relations sélectionnées, et seulement elles,
+  prennent le contour de sélection (couleur `--ua-accent`) et passent
+  au premier plan ; la ligne prend un halo de la même couleur. Le
+  survol d'une relation (sa ligne ou une de ses étiquettes) en montre
+  un aperçu plus discret : contour pointillé, halo léger. Glisser une
+  étiquette la déplace toujours, seule. Quand une seule relation est
+  sélectionnée, chacune de ses étiquettes garde ses poignées de
+  largeur. Cette mise en avant n'est qu'un affichage : rien n'est
+  enregistré, aucun `changed`, rien à annuler, et elle n'apparaît
+  jamais dans les exports SVG et PNG. Elle marche aussi en lecture
+  seule, où un élément sélectionné prend désormais le même contour
+  qu'en édition.
+
 - **Sélection multiple** : Maj + clic ou Ctrl + clic (Cmd + clic sur
   macOS) ajoute un élément à la sélection ou l'en retire ; Maj +
   glisser sur le fond dessine un lasso. Les gestes qui suivent

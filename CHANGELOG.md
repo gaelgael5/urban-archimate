@@ -48,6 +48,18 @@ Versionnage sémantique. Le paquet est publié sur PyPI
     l'élément et la façade ; `generique: true` dans l'événement
     `selection` ; `generics` dans le compte rendu de collage. Types
     publics : `Generic`, `LinkEnd`.
+- **Étiquettes des relations reconnaissables.** Cliquer une étiquette
+  sélectionne sa relation, comme un clic sur la ligne (aussi avec
+  Ctrl / Cmd, Maj, le lasso et à la fin d'un glisser) : la grille et
+  l'événement `selection` donnent la relation. Toutes les étiquettes
+  des relations sélectionnées prennent le contour de sélection
+  (`--ua-accent`) et passent au premier plan, la ligne prend un halo ;
+  le survol d'une relation en montre un aperçu plus discret. Glisser
+  une étiquette la déplace toujours ; les étiquettes de la relation
+  sélectionnée gardent leurs poignées de largeur. Affichage seulement :
+  rien d'enregistré, aucun `changed`, rien à annuler, jamais dans les
+  exports SVG et PNG. Marche en lecture seule, où un élément
+  sélectionné prend désormais le même contour qu'en édition.
 - Une relation tracée (formulaire ou délégué `connect`) et ses
   étiquettes s'annulent désormais en un seul pas.
 - Page de démonstration : groupe « Maquette — éléments génériques »
