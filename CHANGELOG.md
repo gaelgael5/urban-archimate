@@ -53,6 +53,13 @@ Versionnage sémantique. Le paquet est publié sur PyPI
 - Page de démonstration : boutons « Copier » et « Coller », une vue
   « Brouillon » vide où coller, et un délégué `paste` qui refuse le
   serveur dans la vue métier.
+- **Correction : déplacer une sélection qui contient une relation.**
+  Glisser plusieurs éléments reliés (après Ctrl + A, un lasso ou un
+  collage) ne déplaçait rien : l'identifiant de la flèche des
+  relations contenait leur couleur (`#4f626e`), et diagram-js, qui la
+  recherche par un sélecteur CSS pour dessiner l'aperçu, échouait.
+  L'identifiant ne garde plus que des lettres, des chiffres, `-` et
+  `_`.
 
 ## 0.7.0 — 10 décembre 2026
 
