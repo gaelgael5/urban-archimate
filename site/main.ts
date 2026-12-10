@@ -25,7 +25,11 @@ const editeur = document.getElementById('editeur') as UrbanArchimateElement;
 const choixModele = document.getElementById('choix-modele') as HTMLSelectElement;
 const lectureSeule = document.getElementById('lecture-seule') as HTMLInputElement;
 const boutonEnregistrer = document.getElementById('bouton-enregistrer')!;
-const boutonExport = document.getElementById('bouton-export')!;
+const boutonToutSelectionner = document.getElementById('bouton-tout-selectionner')!;
+const compteSelection = document.getElementById('compte-selection')!;
+const boutonCopier = document.getElementById('bouton-copier')!;
+const boutonColler = document.getElementById('bouton-coller') as HTMLButtonElement;
+const exports = document.getElementById('exports')!;
 const sorties = document.getElementById('sorties')!;
 const sortieModele = document.getElementById('sortie-modele')!;
 const sortieGraphique = document.getElementById('sortie-graphique')!;
@@ -46,7 +50,8 @@ async function charger(): Promise<void> {
   const hydrated = hydrate(choixModele.value);
   await editeur.loadModel(hydrated);
 
-  editeur.editor?.getDiagram().get('canvas').zoom('fit-viewport');
+  // centré, à un zoom lisible
+  editeur.fit();
 }
 
 function montrerEnregistrement(): void {
@@ -78,21 +83,76 @@ boutonEnregistrer.addEventListener('click', () => {
   }
 });
 
-boutonExport.addEventListener('click', () => {
-  try {
-    const xml = editeur.exportExchange();
-    const blob = new Blob([ xml ], { type: 'application/xml' });
-    const url = URL.createObjectURL(blob);
+// un bouton par format annoncé par le composant (standard d'export
+// urban-*) : la page ne connaît aucun format en dur
+editeur.getExportCapabilities().then((capacites) => {
+  for (const format of capacites.formats) {
+    const bouton = document.createElement('button');
+    bouton.className = 'btn';
+    bouton.type = 'button';
+    bouton.textContent = format.label.replace(/\s*\(.*\)$/, '');
+    bouton.title = `${ format.label } — .${ format.extension }`;
+    bouton.dataset.format = format.id;
 
-    const link = document.createElement('a');
-    link.href = url;
-    link.download = 'modele-archimate.xml';
-    link.click();
+    bouton.addEventListener('click', async () => {
+      try {
+        const resultat = await editeur.exportDiagram({ format: format.id });
+        const blob = new Blob([ resultat.content as BlobPart ], { type: resultat.mediaType });
+        const url = URL.createObjectURL(blob);
 
-    URL.revokeObjectURL(url);
-  } catch (error) {
-    afficherErreur(error as Error);
+        const link = document.createElement('a');
+        link.href = url;
+        link.download = resultat.filename;
+        link.click();
+
+        URL.revokeObjectURL(url);
+
+        for (const avertissement of resultat.warnings) {
+          console.info(`export ${ format.id } : ${ avertissement.code } — ${ avertissement.message }`);
+        }
+      } catch (error) {
+        afficherErreur(error as Error);
+      }
+    });
+
+    exports.appendChild(bouton);
   }
+});
+
+// tout sélectionner depuis l'hôte : le même geste que Ctrl + A (⌘ A sur
+// Mac) et que le menu du clic droit, dans la vue affichée
+boutonToutSelectionner.addEventListener('click', () => {
+  editeur.selectAll();
+});
+
+// copier et coller depuis l'hôte : les mêmes gestes que Ctrl + C et
+// Ctrl + V (⌘ sur Mac) et que le menu du clic droit. Ce qui est copié
+// reste au niveau de la page : on peut changer de vue (« Brouillon »)
+// ou de modèle avant de coller. Le délégué paste de l'hôte décide de ce
+// qui peut être posé (voir hote.ts).
+boutonCopier.addEventListener('click', () => {
+  editeur.copy();
+});
+
+boutonColler.addEventListener('click', () => {
+  editeur.paste().catch(() => {
+    // le composant affiche lui-même l'erreur
+  });
+});
+
+// « Coller » grisé tant que rien n'est copié, et en lecture seule
+const majColler = () => {
+  boutonColler.disabled = !editeur.canPaste();
+};
+
+for (const evenement of [ 'copy', 'paste', 'import-done', 'vue-changed' ]) {
+  editeur.addEventListener(evenement, majColler);
+}
+
+// l'événement selection porte toute la sélection et son nombre (count)
+editeur.addEventListener('selection', (event) => {
+  const { count } = (event as CustomEvent<{ count: number }>).detail;
+  compteSelection.textContent = `${ count } sélectionné${ count > 1 ? 's' : '' }`;
 });
 
 editeur.addEventListener('changed', () => {

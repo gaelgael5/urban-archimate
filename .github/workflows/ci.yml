@@ -49,3 +49,8 @@ jobs:
         run: |
           npx vite-node scripts/export-relationship-tables.mjs
           git diff --exit-code data/
+
+      # `npm run build` regenerated them from the bundle sourcemap and
+      # from the component's capabilities
+      - name: Check generated files are up to date
+        run: git diff --exit-code THIRD-PARTY-LICENSES.txt schema/export-capabilities.json

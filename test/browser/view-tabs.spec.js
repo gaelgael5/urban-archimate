@@ -114,10 +114,10 @@ describe('gérer les vues d\'un modèle', () => {
     await editor.setCurrentVue('VUE-B');
 
     expect(toolboxDelegate).toHaveBeenCalledTimes(1);
-    expect(toolboxDelegate).toHaveBeenCalledWith({
+    expect(toolboxDelegate).toHaveBeenCalledWith(expect.objectContaining({
       pointDeVue: 'organisation',
       vueId: 'VUE-B'
-    });
+    }));
   });
 
   it('ajouter « Vue métier », y poser deux objets, enregistrer : deux vues de plus et leurs entrées graphiques (critère 1)', async () => {

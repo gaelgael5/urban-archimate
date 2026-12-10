@@ -111,6 +111,33 @@ describe('affichage — toutes les vues ArchiMate 3.2', () => {
     }
   });
 
+  it('les connexions chargées s\'arrêtent au bord des formes, pas à leur centre', async () => {
+    editor = new UrbanArchimateEditor({ container });
+    await editor.load(tousElementsYaml);
+
+    const registry = editor.getDiagram().get('elementRegistry');
+    const connections = registry.filter(
+      (element) => element.waypoints && element.source && element.target);
+
+    expect(connections.length).toBeGreaterThan(0);
+
+    const distance = (p1, p2) => Math.hypot(p1.x - p2.x, p1.y - p2.y);
+    const centerOf = (shape) => ({
+      x: shape.x + shape.width / 2, y: shape.y + shape.height / 2
+    });
+
+    for (const connection of connections) {
+      const premier = connection.waypoints[0];
+      const dernier = connection.waypoints[connection.waypoints.length - 1];
+
+      // un ancrage croppé est posé sur le contour, jamais au centre
+      expect(distance(premier, centerOf(connection.source)), connection.id)
+        .toBeGreaterThan(5);
+      expect(distance(dernier, centerOf(connection.target)), connection.id)
+        .toBeGreaterThan(5);
+    }
+  });
+
   it('note et cadre de regroupement s\'affichent', async () => {
     editor = new UrbanArchimateEditor({ container });
     await editor.load(tousElementsYaml);
@@ -145,6 +172,101 @@ describe('affichage — toutes les vues ArchiMate 3.2', () => {
 
     expect(enfant.x).toBe(avant.x + 30);
     expect(enfant.y).toBe(avant.y + 40);
+  });
+
+  it('le libellé d\'un conteneur reste lisible en haut, au-dessus de ses enfants', async () => {
+    editor = new UrbanArchimateEditor({ container });
+
+    await editor.load({
+      id: 'MOD-CONTENEUR',
+      nom: 'Conteneur',
+      regles: { chemin: 'regles.yaml', data: { lang: 'fr', defaut: { name: '$.nom' } } },
+      graphique: {
+        chemin: 'graphique.yaml',
+        data: {
+          vues: {
+            'VUE-C': {
+              noeuds: {
+                N1: { x: 40, y: 40, l: 320, h: 180 },
+                N2: { relatif: 'N1', dx: 20, dy: 50, l: 140, h: 60 },
+                N3: { x: 420, y: 40, l: 150, h: 60 }
+              }
+            }
+          }
+        }
+      },
+      documents: [
+        { chemin: 'objets/app.yaml',
+          data: { cle: 'APP-A', type: 'ApplicationComponent', nom: 'Boutique en ligne' } },
+        { chemin: 'objets/api.yaml',
+          data: { cle: 'API-B', type: 'ApplicationService', nom: 'API Catalogue' } },
+        { chemin: 'objets/seul.yaml',
+          data: { cle: 'APP-C', type: 'ApplicationComponent', nom: 'Sans enfant' } }
+      ],
+      elements: [ 'APP-A', 'API-B', 'APP-C' ],
+      relationships: [],
+      vues: [ {
+        id: 'VUE-C',
+        nom: 'Conteneur',
+        noeuds: [
+          { id: 'N1', element: 'APP-A', enfants: [ { id: 'N2', element: 'API-B' } ] },
+          { id: 'N3', element: 'APP-C' }
+        ],
+        connexions: []
+      } ]
+    });
+
+    const registry = editor.getDiagram().get('elementRegistry');
+
+    const labelY = (nodeId) => {
+      const shape = registry.get(nodeId);
+      const texte = registry.getGraphics(shape).querySelector('text tspan');
+      return { shape, y: Number(texte.getAttribute('y')) };
+    };
+
+    // le nom du conteneur est en haut du bloc, pas au centre (recouvert)
+    const conteneur = labelY('n-VUE-C-N1');
+    expect(conteneur.y).toBeLessThan(conteneur.shape.height / 3);
+
+    // l'enfant commence à dy 50 : le libellé (en haut) est au-dessus de lui
+    const enfant = registry.get('n-VUE-C-N2');
+    expect(conteneur.shape.y + conteneur.y).toBeLessThan(enfant.y);
+
+    // un élément sans enfant a lui aussi son libellé en haut
+    const seul = labelY('n-VUE-C-N3');
+    expect(seul.y).toBeLessThan(seul.shape.height / 3);
+  });
+
+  it('la barre de zoom : plus, moins, pourcentage et ajustement à la fenêtre', async () => {
+    editor = new UrbanArchimateEditor({ container });
+    await editor.load(tousElementsYaml);
+
+    const canvas = editor.getDiagram().get('canvas');
+    const barre = container.querySelector('.ua-zoom');
+    expect(barre).toBeTruthy();
+
+    const boutons = [ ...barre.querySelectorAll('.ua-zoom-bouton') ];
+    const plus = boutons.find((bouton) => bouton.textContent === '+');
+    const moins = boutons.find((bouton) => bouton.textContent === '−');
+    const niveau = barre.querySelector('.ua-zoom-niveau');
+    const ajuster = boutons.find((bouton) => bouton.textContent === '⤢');
+
+    const avant = canvas.zoom();
+    plus.click();
+    expect(canvas.zoom()).toBeCloseTo(avant * 1.25, 5);
+    expect(niveau.textContent).toBe(
+      `${ Math.round(canvas.zoom() * 100) } %`);
+
+    moins.click();
+    expect(canvas.zoom()).toBeCloseTo(avant, 5);
+
+    // revenir à 100 % en cliquant le pourcentage
+    niveau.click();
+    expect(canvas.zoom()).toBe(1);
+
+    // ajuster à la fenêtre reprend toute la vue
+    ajuster.click();
+    expect(canvas.zoom()).toBeLessThan(1);
   });
 
   it('zoom, ajustement à la fenêtre et déplacement de la vue', async () => {

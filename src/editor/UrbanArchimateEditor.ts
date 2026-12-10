@@ -8,7 +8,35 @@ import ArchimateContextPadModule from '../../lib/features/context-pad/index.js';
 import CopyPasteModule from '../../lib/features/copy-paste/index.js';
 import ReplacePreviewModule from '../../lib/features/replace-preview/index.js';
 
+import { isMac } from 'diagram-js/lib/util/Mouse.js';
+
 import EditingModule from './editing-module.ts';
+import ImportCropModule from './import-crop-module.ts';
+import { makeResizablePanel } from './resize.ts';
+import { ContextMenu, type ContextMenuEntry } from './context-menu.ts';
+import { Notice } from './notice.ts';
+import {
+  clipOf,
+  hasClip,
+  readClip,
+  writeClip,
+  type Clip,
+  type ClipRelation
+} from './clipboard.ts';
+import { absorbPasteTypes, checkPasteResult, reportLines } from './paste.ts';
+
+import {
+  clampLargeur,
+  createLabelsForConnection,
+  defaultGeometries,
+  labelCenter,
+  labelLargeurDefaut,
+  labelMarges,
+  measureLabel,
+  resolveLabels,
+  storedGeometry,
+  type ResolvedLabel
+} from './connection-labels.ts';
 
 import type {
   CartographyObject,
@@ -16,13 +44,35 @@ import type {
   HydratedModel,
   ModelIssue,
   ModelView,
+  ObjectKey,
+  ObjectMatch,
+  PasteReport,
   SaveResult,
   ToolGroup
 } from '../contract/types.ts';
 
+import { OBJECT_KEY_PATTERN } from '../contract/types.ts';
+
 import { loadHydratedModel } from '../model/load.ts';
 import { applyRules } from '../rules/engine.ts';
 import { exportExchange } from '../exchange/export.ts';
+
+import { drawingBounds, viewElementsOf } from './drawing-bounds.ts';
+import {
+  delegatedMatches,
+  placedObjects,
+  searchCandidates,
+  searchObjects,
+  type PlacedObject
+} from './object-search.ts';
+
+import { exportCapabilities } from '../export/capabilities.ts';
+import { exportDiagram as runExport } from '../export/export.ts';
+import type {
+  ExportCapabilities,
+  ExportRequest,
+  ExportResult
+} from '../export/types.ts';
 
 import {
   deriveModel,
@@ -36,6 +86,7 @@ import { saveGraphics } from './save-graphics.ts';
 
 import {
   absorbDropResult,
+  findConnectionOfKey,
   findNodeOfKey,
   placeElement,
   placeExistingRelation,
@@ -49,7 +100,31 @@ import { Toolbox, type ArmedTool } from '../toolbox/Toolbox.ts';
 import { PropertyGrid } from '../property-grid/PropertyGrid.ts';
 import { ViewTabs } from '../view-tabs/ViewTabs.ts';
 
-import { archimateIdOf, schemasOf } from '../rules/engine.ts';
+import {
+  archimateIdOf,
+  indexRules,
+  schemasOf,
+  translateObject
+} from '../rules/engine.ts';
+
+/** The command a paste runs in (one undo step). */
+const PASTE_COMMAND = 'urban.paste';
+
+/** An object a paste must place, with the kind the copy saw. */
+interface PasteWanted {
+  relation: boolean;
+  label: string;
+}
+
+/** Where a copied node ended up, and how far it moved from its copy. */
+interface PastePlacement {
+  shape: any;
+  dx: number;
+  dy: number;
+
+  /** Placed by this paste (not found already in the view). */
+  pasted: boolean;
+}
 
 export interface EditorOptions {
 
@@ -64,7 +139,43 @@ export interface EditorOptions {
    * selection) but not modified, and no modification event is emitted.
    */
   readOnly?: boolean;
+
+  /**
+   * Built-in property panel (default true). Set it to false when the
+   * host plugs its own grid on the `selection` event: the panel stays
+   * hidden, and only shows up while a new relation is being filled.
+   */
+  propertyPanel?: boolean;
+
+  /**
+   * Toolbox accordion mode (default false): every group starts
+   * collapsed on a model load, and opening one folds the one that
+   * was open — at most one group open at a time. Off, the groups
+   * are independent and start open (the 0.2.0 behavior).
+   */
+  toolboxAccordeon?: boolean;
 }
+
+/** Options of `fit()`: margin and zoom bounds of the framing. */
+export interface FitOptions {
+
+  /** Margin around the drawing, in screen pixels (default 40). */
+  padding?: number;
+
+  /**
+   * Smallest zoom (default 0.6): below it the labels are no longer
+   * readable; a larger drawing is centered and overflows the screen.
+   */
+  minZoom?: number;
+
+  /**
+   * Largest zoom (default 1): a small drawing keeps its natural size
+   * instead of being blown up.
+   */
+  maxZoom?: number;
+}
+
+const FIT_DEFAULTS: Required<FitOptions> = { padding: 40, minZoom: 0.6, maxZoom: 1 };
 
 type Listener = (payload: unknown) => void;
 
@@ -91,11 +202,23 @@ export class UrbanArchimateEditor {
 
   private _toolbox: Toolbox | null = null;
   private _grid: PropertyGrid | null = null;
+  private _gridEnabled = true;
   private _viewTabs: ViewTabs | null = null;
+  private _contextMenu: ContextMenu;
+  private _notice: Notice;
+  private _pointer: { clientX: number, clientY: number } | null = null;
+  private _menuPoint: { x: number, y: number } | null = null;
   private _canvasHost: HTMLElement;
   private _resizeObserver: ResizeObserver | null = null;
   private _armedTool: ArmedTool | null = null;
+  private _onEscape: ((event: KeyboardEvent) => void) | null = null;
+  private _onTab: ((event: KeyboardEvent) => void) | null = null;
+  private _root: HTMLElement;
+  private _rootListeners: Array<[ string, EventListener, boolean ]> = [];
+  private _toolboxTimer: ReturnType<typeof setTimeout> | null = null;
+  private _toolboxSignature = '';
   private _placing = false;
+  private _pendingFit: Required<FitOptions> | null = null;
 
   constructor(options: EditorOptions) {
     this._readOnly = !!options.readOnly;
@@ -109,6 +232,48 @@ export class UrbanArchimateEditor {
     this._canvasHost.className = 'ua-canvas';
     this._canvasHost.style.flex = '1 1 auto';
     this._canvasHost.style.minHeight = '0';
+
+    this._root = root;
+
+    // The drawing surface (the diagram-js svg) is focused by script on
+    // mouse interactions, and the browser then counts it focus-visible:
+    // the focus ring would show on every click. Track the input
+    // modality ourselves: ring on keyboard focus only (WCAG 2.4.7).
+    // Any pointer in the component counts: a click on a view tab
+    // focuses the drawing too.
+    let focusParPointeur = false;
+    this._listenOnRoot('pointerdown', () => {
+      focusParPointeur = true;
+    }, true);
+
+    // copy, paste and select all also answer while the focus is
+    // elsewhere in the component (a view tab, a toolbox or zoom button)
+    this._listenOnRoot('keydown', (event) => {
+      this._onComponentKeydown(event as KeyboardEvent);
+    });
+    this._listenOnRoot('click', () => {
+      this._focusDrawingAfterClick();
+    });
+
+    // a paste from the keyboard goes under the pointer while the
+    // pointer is over the drawing
+    this._canvasHost.addEventListener('pointermove', (event) => {
+      this._pointer = { clientX: event.clientX, clientY: event.clientY };
+    });
+    this._canvasHost.addEventListener('pointerleave', () => {
+      this._pointer = null;
+    });
+    this._canvasHost.addEventListener('focusin', () => {
+      this._canvasHost.classList.toggle(
+        'ua-canvas-focus-souris', focusParPointeur);
+    });
+    this._onTab = (event: KeyboardEvent) => {
+      if (event.key === 'Tab') {
+        focusParPointeur = false;
+        this._canvasHost.classList.remove('ua-canvas-focus-souris');
+      }
+    };
+    window.addEventListener('keydown', this._onTab);
 
     root.style.display = 'flex';
 
@@ -126,17 +291,56 @@ export class UrbanArchimateEditor {
       toolboxHost.style.flex = '0 0 auto';
       root.appendChild(toolboxHost);
 
+      // collapsed toolbox: a floating icon at the top left of the
+      // drawing brings the panel back
+      const reopen = document.createElement('button');
+      reopen.type = 'button';
+      reopen.className = 'ua-toolbox-rouvrir';
+      reopen.title = 'Afficher la boîte à outils';
+      reopen.innerHTML =
+        '<svg viewBox="0 0 16 16" xmlns="http://www.w3.org/2000/svg">' +
+        '<rect x="1.5" y="2.5" width="13" height="11" rx="1.5"/>' +
+        '<line x1="6" y1="2.5" x2="6" y2="13.5"/></svg>';
+      reopen.addEventListener('click', () => {
+        this._toolbox?.setCollapsed(false);
+      });
+      this._canvasHost.appendChild(reopen);
+
       this._toolbox = new Toolbox({
         container: toolboxHost,
+        accordeon: !!options.toolboxAccordeon,
         onArm: (tool) => {
           this._armedTool = tool;
           this._canvasHost.style.cursor = tool ? 'crosshair' : '';
+        },
+        onCollapse: (repliee) => {
+          reopen.classList.toggle('ua-toolbox-rouvrir-visible', repliee);
+        },
+        onDrop: (tool, clientX, clientY) => {
+          const rect = this._canvasHost.getBoundingClientRect();
+
+          if (clientX >= rect.left && clientX <= rect.right &&
+              clientY >= rect.top && clientY <= rect.bottom) {
+            this._placeTool(tool, { clientX, clientY });
+          }
         }
       });
 
       this._canvasHost.addEventListener('click', (event) => {
         this._onCanvasClick(event);
       });
+
+      makeResizablePanel(toolboxHost, 'droite');
+
+      // Échap désarme l'outil en attente de pose
+      this._onEscape = (event: KeyboardEvent) => {
+        if (event.key === 'Escape' && this._armedTool) {
+          this._toolbox?.disarm();
+          this._armedTool = null;
+          this._canvasHost.style.cursor = '';
+        }
+      };
+      window.addEventListener('keydown', this._onEscape);
     }
 
     root.appendChild(middle);
@@ -172,11 +376,42 @@ export class UrbanArchimateEditor {
 
     middle.appendChild(this._canvasHost);
 
-    // property grid panel (read-only display in every mode)
+    // property grid panel (read-only display in every mode); the host
+    // can turn it off (propertyPanel: false) and plug its own grid on
+    // the `selection` event — the panel then only shows up while a
+    // new relation is being filled
+    this._gridEnabled = options.propertyPanel !== false;
+
     const gridHost = document.createElement('div');
     gridHost.style.flex = '0 0 auto';
     root.appendChild(gridHost);
-    this._grid = new PropertyGrid(gridHost);
+
+    const reopenGrid = document.createElement('button');
+    reopenGrid.type = 'button';
+    reopenGrid.className = 'ua-grille-rouvrir';
+    reopenGrid.title = 'Afficher le panneau des propriétés';
+    reopenGrid.innerHTML =
+      '<svg viewBox="0 0 16 16" xmlns="http://www.w3.org/2000/svg">' +
+      '<rect x="1.5" y="2.5" width="13" height="11" rx="1.5"/>' +
+      '<line x1="10" y1="2.5" x2="10" y2="13.5"/></svg>';
+    reopenGrid.addEventListener('click', () => {
+      this._grid?.setCollapsed(false);
+    });
+    this._canvasHost.appendChild(reopenGrid);
+
+    this._grid = new PropertyGrid(gridHost, {
+      onCollapse: (repliee) => {
+        // a disabled panel has no reopen icon: it is the host's grid
+        reopenGrid.classList.toggle(
+          'ua-grille-rouvrir-visible', repliee && this._gridEnabled);
+      }
+    });
+
+    if (!this._gridEnabled) {
+      this._grid.setCollapsed(true);
+    }
+
+    makeResizablePanel(gridHost, 'gauche');
 
     // the component never creates free elements: the legacy palette,
     // double-click creation, copy-paste and the catalogue-driven
@@ -192,7 +427,7 @@ export class UrbanArchimateEditor {
 
     const editingModules = (modeler.prototype._modules as any[])
       .filter((module) => !excluded.has(module))
-      .concat([ EditingModule ]);
+      .concat([ EditingModule, ImportCropModule ]);
 
     // labels drawn in the diagram follow the host theme
     // (--ua-police-diagramme); the renderer also measures text with this
@@ -204,13 +439,35 @@ export class UrbanArchimateEditor {
     const archimateNotation = notationTokens(this._canvasHost);
 
     this._viewer = this._readOnly
-      ? new (NavigatedViewer as any)({ container: this._canvasHost, textRenderer, archimateNotation })
+      ? new (NavigatedViewer as any)({
+        container: this._canvasHost,
+        additionalModules: [ ImportCropModule ],
+        textRenderer,
+        archimateNotation
+      })
       : new (Modeler as any)({
         container: this._canvasHost,
         modules: editingModules,
         textRenderer,
         archimateNotation
       });
+
+    this._buildZoomBar();
+
+    // saveSVG() of the diagram is the `svg` export of the current view:
+    // one serializer, so the two can never draw differently (the
+    // inherited version read the empty 'base' layer)
+    const inheritedSaveSvg = this._viewer.saveSVG.bind(this._viewer);
+
+    this._viewer.saveSVG = async (svgOptions?: unknown) => {
+      if (!this._hydrated) {
+        return inheritedSaveSvg(svgOptions);
+      }
+
+      const result = await this.exportDiagram({ format: 'svg' });
+
+      return { svg: result.content as string };
+    };
 
     if (!this._readOnly) {
       // the connect gesture asks the host which relations are allowed
@@ -229,26 +486,30 @@ export class UrbanArchimateEditor {
     if (typeof ResizeObserver !== 'undefined') {
       this._resizeObserver = new ResizeObserver(() => {
         this._viewer.get('canvas').resized();
+
+        // a fit() asked while the component had no size (hidden tab,
+        // display: none) applies as soon as it is shown
+        if (this._pendingFit) {
+          this.fit(this._pendingFit);
+        }
       });
       this._resizeObserver.observe(this._canvasHost);
     }
 
     const eventBus = this._viewer.get('eventBus');
 
-    eventBus.on('selection.changed', (event: any) => {
-      const selected = (event.newSelection && event.newSelection[ 0 ]) || null;
+    // each view import starts from a cleared canvas: the connection
+    // labels (default name, or the x-etiquettes of the type) are
+    // created right after, in edit and read-only modes alike
+    eventBus.on('import.render.complete', () => {
+      this._createConnectionLabels();
+    });
 
-      if (!selected) {
-        this._grid?.clear();
-        this._emit('selection', { cle: undefined, viewElementId: undefined, kind: null });
-        return;
-      }
-
+    // one selected element, as the selection event reports it
+    const selectionEntryOf = (selected: any) => {
       const businessObject = selected.businessObject || {};
 
-      this._showSelectionInGrid(businessObject.hostKey);
-
-      this._emit('selection', {
+      return {
         cle: businessObject.hostKey,
         viewElementId: businessObject.hostNodeId || businessObject.hostConnexionId,
         kind: businessObject.hostConnexionId
@@ -256,13 +517,53 @@ export class UrbanArchimateEditor {
           : (businessObject.type === 'Label'
             ? 'note'
             : (businessObject.type === 'Container' ? 'cadre' : 'node'))
-      });
+      };
+    };
+
+    eventBus.on('selection.changed', (event: any) => {
+      const elements = (event.newSelection || []).map(selectionEntryOf);
+
+      if (!elements.length) {
+        this._grid?.clear();
+        this._emit('selection', {
+          cle: undefined, viewElementId: undefined, kind: null,
+          elements: [], count: 0
+        });
+        return;
+      }
+
+      // the head fields keep describing the first selected element
+      const premier = elements[ 0 ];
+
+      this._showSelectionInGrid(premier.cle);
+
+      this._emit('selection', { ...premier, elements, count: elements.length });
     });
 
+    this._contextMenu = new ContextMenu({
+      container: this._canvasHost,
+      restoreFocus: () => this._viewer.get('canvas').focus()
+    });
+
+    this._notice = new Notice(this._canvasHost);
+
+    this._bindMenuGestures(eventBus);
+
     if (!this._readOnly) {
+      // a paste is one command: every shape, connection and label it
+      // creates is nested in it, so one undo removes the whole paste
+      this._viewer.get('commandStack').register(PASTE_COMMAND, {
+        preExecute: (context: { run: () => void }) => context.run()
+      });
+
       eventBus.on('commandStack.changed', () => {
         if (!this._importing) {
           this._emit('changed', { scope: 'graphics' });
+
+          // the set of placed elements may have changed: the host
+          // gets asked again for the toolbox (debounced, and only
+          // when the keys really moved)
+          this._planToolboxRefresh();
         }
       });
     }
@@ -299,6 +600,10 @@ export class UrbanArchimateEditor {
 
     const built = buildModdleModel(moddle, model, ir);
 
+    // the menu and the last message belong to the previous model
+    this._contextMenu.close();
+    this._notice.hide();
+
     this._importing = true;
     try {
       await this._viewer.importModel(built.model, undefined, built.elementsById);
@@ -316,8 +621,15 @@ export class UrbanArchimateEditor {
     this._currentVue = (model.vues && model.vues[ 0 ]) || null;
     this._newRelationships = [];
 
+    // the initial import fired import.render.complete before the
+    // model above was in place: create the labels now (idempotent)
+    this._createConnectionLabels();
+
     this._updateViewTabs();
     await this._refreshToolbox();
+
+    // accordion mode: a freshly loaded model starts all-collapsed
+    this._toolbox?.collapseAll();
 
     this._emit('import.done', { warnings });
 
@@ -347,6 +659,11 @@ export class UrbanArchimateEditor {
     if (!vue || !view) {
       throw new Error(`vue inconnue : ${ vueId }`);
     }
+
+    // the menu and the last message act on the displayed view: they
+    // do not outlive it
+    this._contextMenu.close();
+    this._notice.hide();
 
     this._importing = true;
     try {
@@ -498,17 +815,195 @@ export class UrbanArchimateEditor {
     let groups: ToolGroup[] = [];
 
     if (this._delegates.toolbox && this._currentVue) {
+      const context = this._toolboxContext();
+      this._toolboxSignature = signatureOf(context);
+
       try {
-        groups = await this._delegates.toolbox({
-          pointDeVue: this._currentVue.point_de_vue,
-          vueId: this._currentVue.id
-        });
+        groups = await this._delegates.toolbox(context);
       } catch (error) {
         this._toolbox.showError(String((error as Error).message || error));
       }
     }
 
     this._toolbox.setGroups(groups || []);
+  }
+
+  /** The live context the toolbox delegate is called with. */
+  private _toolboxContext(): import('../contract/types.ts').ToolboxContext {
+    // retained keys, derived from the live diagram like save() does
+    let elements: string[] = [];
+
+    if (this._hydrated && this._built && this._snapshot) {
+      const derived = deriveViews(this._hydrated, this._built.viewsByVueId);
+      elements = deriveModel(
+        this._hydrated, this._snapshot, derived).elements || [];
+    }
+
+    // keys placed in the current view (its live element nodes)
+    const elementsVue: string[] = [];
+
+    const registry = this._viewer.get('elementRegistry', false);
+
+    if (registry) {
+      for (const element of registry.getAll()) {
+        const businessObject = element.businessObject;
+
+        if (businessObject && businessObject.hostNodeId &&
+            businessObject.hostKey &&
+            !elementsVue.includes(businessObject.hostKey)) {
+          elementsVue.push(businessObject.hostKey);
+        }
+      }
+    }
+
+    return {
+      pointDeVue: this._currentVue?.point_de_vue,
+      vueId: this._currentVue?.id,
+      elements,
+      elementsVue
+    };
+  }
+
+  /**
+   * Re-asks the host for the toolbox when the set of placed or
+   * retained elements changed; bursts collapse into one call.
+   */
+  private _planToolboxRefresh(): void {
+    if (!this._toolbox || !this._delegates.toolbox) {
+      return;
+    }
+
+    if (this._toolboxTimer) {
+      clearTimeout(this._toolboxTimer);
+    }
+
+    this._toolboxTimer = setTimeout(() => {
+      this._toolboxTimer = null;
+
+      if (signatureOf(this._toolboxContext()) !== this._toolboxSignature) {
+        this._refreshToolbox();
+      }
+    }, 300);
+  }
+
+  /** Asks the host again for the toolbox, immediately. */
+  async refreshToolbox(): Promise<void> {
+    if (this._toolboxTimer) {
+      clearTimeout(this._toolboxTimer);
+      this._toolboxTimer = null;
+    }
+
+    await this._refreshToolbox();
+  }
+
+  /**
+   * The labels of one connection — the `x-etiquettes` of its relation
+   * type schema, or the relation name alone — with the sanitized
+   * margins of every configured entry (drawn or not).
+   */
+  private _labelsForConnection(connection: any): {
+    labels: (ResolvedLabel | null)[],
+    marges: { haute: number, basse: number }[]
+  } {
+    const businessObject = connection.businessObject || {};
+    const cle = businessObject.hostKey;
+
+    const objet = cle ? this._liveObject(cle) : undefined;
+
+    const schema = objet && this._hydrated
+      ? schemasOf(this._hydrated).get(objet.type)
+      : undefined;
+
+    return {
+      labels: resolveLabels(
+        objet, schema, businessObject.relationshipRef?.name),
+      marges: labelMarges(schema)
+    };
+  }
+
+  /**
+   * Creates the labels of a connection just placed in edit mode,
+   * through the command stack so undo and redo carry them along.
+   */
+  private _addLabelsTo(connection: any): void {
+    if (!connection) {
+      return;
+    }
+
+    const { labels, marges } = this._labelsForConnection(connection);
+    const modeling = this._viewer.get('modeling', false);
+
+    if (!modeling) {
+      createLabelsForConnection(this._viewer, connection, labels, marges);
+      return;
+    }
+
+    const registry = this._viewer.get('elementRegistry');
+    const textRenderer = this._viewer.get('textRenderer', false);
+
+    // the width set with the mouse (stored) wins over the type's;
+    // the default stack needs every REAL height (empty slots count 0)
+    const largeurs = labels.map((etiquette, rang) => etiquette
+      ? clampLargeur(
+        storedGeometry(connection.businessObject, rang)?.largeur) ??
+        etiquette.largeur
+      : undefined);
+    const mesures = labels.map((etiquette, rang) => etiquette
+      ? measureLabel(
+        textRenderer, etiquette.texte, !!etiquette.fond, largeurs[ rang ])
+      : null);
+    const defauts = defaultGeometries(
+      marges, mesures.map((mesure) => mesure ? mesure.height : 0));
+
+    labels.forEach((etiquette, rang) => {
+      if (!etiquette) {
+        return;
+      }
+
+      const id = `${ connection.id }_label_${ rang }`;
+
+      if (registry.get(id)) {
+        return;
+      }
+
+      const centre = labelCenter(
+        connection.waypoints,
+        storedGeometry(connection.businessObject, rang),
+        rang,
+        defauts[ rang ]);
+      const mesure = mesures[ rang ]!;
+
+      modeling.createLabel(connection, centre, {
+        id,
+        businessObject: connection.businessObject,
+        name: etiquette.texte,
+        uaRang: rang,
+        uaCouleur: etiquette.couleur,
+        uaFond: etiquette.fond,
+        uaDefaut: defauts[ rang ],
+        uaLargeurDefaut: labelLargeurDefaut(
+          textRenderer, etiquette, mesure, largeurs[ rang ]),
+        width: mesure.width,
+        height: mesure.height
+      });
+    });
+  }
+
+  /** Creates the labels of every connection of the mounted view. */
+  private _createConnectionLabels(): void {
+    if (!this._hydrated) {
+      return;
+    }
+
+    const registry = this._viewer.get('elementRegistry');
+
+    for (const element of registry.getAll()) {
+      if (element.waypoints && element.businessObject &&
+          element.businessObject.hostConnexionId) {
+        const { labels, marges } = this._labelsForConnection(element);
+        createLabelsForConnection(this._viewer, element, labels, marges);
+      }
+    }
   }
 
   /** Shows the selected object, read-only, in the property grid. */
@@ -522,12 +1017,7 @@ export class UrbanArchimateEditor {
       return;
     }
 
-    const document_ = (this._hydrated.documents || []).find(
-      (doc) => doc.data.cle === cle);
-
-    const objet = document_
-      ? document_.data
-      : this._newRelationships.find((relation) => relation.cle === cle);
+    const objet = this._liveObject(cle);
 
     if (!objet) {
       this._grid.clear();
@@ -571,6 +1061,11 @@ export class UrbanArchimateEditor {
       return;
     }
 
+    // the host can take the whole gesture: no internal panel at all
+    if (this._delegates.connect) {
+      return this._connectViaDelegate(cleSource, cleCible);
+    }
+
     if (!this._delegates.allowedRelations) {
       this._toolbox?.showError(
         'aucun délégué des relations permises n\'est fourni par l\'hôte');
@@ -588,6 +1083,19 @@ export class UrbanArchimateEditor {
       return;
     }
 
+    // a hidden panel (collapsed, or host grid) shows up for the form
+    const masque = this._grid!.isCollapsed();
+
+    if (masque) {
+      this._grid!.setCollapsed(false);
+    }
+
+    const terminer = () => {
+      if (masque) {
+        this._grid!.setCollapsed(true);
+      }
+    };
+
     return new Promise((resolve) => {
       this._grid!.openNewRelation({
         cleSource,
@@ -597,11 +1105,99 @@ export class UrbanArchimateEditor {
         typesPermis,
         onValidate: (objet) => {
           this._addNewRelation(objet, typesPermis, sourceShape, targetShape);
+          terminer();
           resolve();
         },
-        onCancel: () => resolve()
+        onCancel: () => {
+          terminer();
+          resolve();
+        }
       });
     });
+  }
+
+  /**
+   * Connect gesture handed to the host: it returns the relations to
+   * place (existing or new), the component places each one in the
+   * direction its own source / cible give, without opening any panel.
+   */
+  private async _connectViaDelegate(
+      cleSource: string,
+      cleCible: string
+  ): Promise<void> {
+
+    this._toolbox?.setBusy(true);
+
+    try {
+      const result = await this._delegates.connect!(cleSource, cleCible);
+
+      if (!result || !result.relations || !result.relations.length) {
+        return; // the host cancelled: nothing placed, no event
+      }
+
+      // relation types the component does not know yet
+      for (const schema of result.schemasType || []) {
+        const types = this._hydrated!.types || (this._hydrated!.types = []);
+
+        if (!types.some((type) => type.chemin === schema.chemin)) {
+          types.push(schema);
+        }
+      }
+
+      for (const bloc of result.regles || []) {
+        const rules = this._hydrated!.regles.data;
+        const blocks = rules.relationships || (rules.relationships = []);
+
+        if (bloc.type && !blocks.some((autre) => autre.type === bloc.type)) {
+          blocks.push(bloc);
+        }
+      }
+
+      const context = this._placementContext();
+      const registry = this._viewer.get('elementRegistry');
+
+      for (const ref of result.relations) {
+        const objet = ref.data;
+
+        if (!objet || !objet.cle || !objet.source || !objet.cible) {
+          throw new PlacementError(
+            'le délégué connect a rendu une relation sans clé, source ou cible');
+        }
+
+        // a relation already placed between these nodes is not duplicated
+        const dejaPosee = registry.getAll().some((element: any) =>
+          element.waypoints &&
+          element.businessObject &&
+          element.businessObject.hostKey === objet.cle);
+
+        if (dejaPosee) {
+          continue;
+        }
+
+        if (ref.chemin) {
+          // existing relation of the host space: absorbed like a drop
+          const documents = this._hydrated!.documents ||
+            (this._hydrated!.documents = []);
+
+          if (!documents.some((doc) => doc.data.cle === objet.cle)) {
+            documents.push(ref as { chemin: string, data: CartographyObject });
+          }
+
+          this._addLabelsTo(placeExistingRelation(context, objet));
+        } else {
+          // new relation, not written by the host yet: it comes out
+          // in nouvellesRelations at save time
+          this._newRelationships.push(objet);
+          this._addLabelsTo(placeExistingRelation(context, objet));
+        }
+      }
+
+      this._toolbox?.clearError();
+    } catch (error) {
+      this._toolbox?.showError(String((error as Error).message || error));
+    } finally {
+      this._toolbox?.setBusy(false);
+    }
   }
 
   private _addNewRelation(
@@ -661,6 +1257,49 @@ export class UrbanArchimateEditor {
     Object.assign(relationship, attributes);
 
     this._newRelationships.push(objet);
+    this._addLabelsTo(connection);
+  }
+
+  /** The floating zoom controls at the bottom right of the drawing. */
+  private _buildZoomBar(): void {
+    const canvas = this._viewer.get('canvas');
+
+    const bar = document.createElement('div');
+    bar.className = 'ua-zoom';
+
+    const clamp = (niveau: number) => Math.min(4, Math.max(0.2, niveau));
+
+    const bouton = (libelle: string, title: string, action: () => void) => {
+      const button = document.createElement('button');
+      button.type = 'button';
+      button.className = 'ua-zoom-bouton';
+      button.title = title;
+      button.textContent = libelle;
+      button.addEventListener('click', action);
+      bar.appendChild(button);
+    };
+
+    bouton('−', 'Zoom arrière',
+      () => canvas.zoom(clamp(canvas.zoom() / 1.25), 'auto'));
+
+    const niveau = document.createElement('button');
+    niveau.type = 'button';
+    niveau.className = 'ua-zoom-bouton ua-zoom-niveau';
+    niveau.title = 'Revenir à 100 %';
+    niveau.textContent = '100 %';
+    niveau.addEventListener('click', () => canvas.zoom(1, 'auto'));
+    bar.appendChild(niveau);
+
+    bouton('+', 'Zoom avant',
+      () => canvas.zoom(clamp(canvas.zoom() * 1.25), 'auto'));
+    bouton('⤢', 'Centrer le diagramme à un zoom lisible', () => this.fit());
+
+    this._viewer.get('eventBus').on('canvas.viewbox.changed', (event: any) => {
+      const scale = (event.viewbox && event.viewbox.scale) || canvas.zoom();
+      niveau.textContent = `${ Math.round(scale * 100) } %`;
+    });
+
+    this._canvasHost.appendChild(bar);
   }
 
   private _placementContext(): PlacementContext {
@@ -676,7 +1315,9 @@ export class UrbanArchimateEditor {
     };
   }
 
-  private _diagramPositionOf(event: MouseEvent): { x: number, y: number } {
+  private _diagramPositionOf(
+      event: { clientX: number, clientY: number }
+  ): { x: number, y: number } {
     const canvas = this._viewer.get('canvas');
     const viewbox = canvas.viewbox();
     const rect = this._canvasHost.getBoundingClientRect();
@@ -688,13 +1329,23 @@ export class UrbanArchimateEditor {
   }
 
   private async _onCanvasClick(event: MouseEvent): Promise<void> {
-    const tool = this._armedTool;
-
-    if (!tool || this._placing || !this._hydrated) {
+    if (!this._armedTool) {
       return;
     }
 
-    const position = this._diagramPositionOf(event);
+    await this._placeTool(this._armedTool, event);
+  }
+
+  private async _placeTool(
+      tool: ArmedTool,
+      point: { clientX: number, clientY: number }
+  ): Promise<void> {
+
+    if (this._placing || !this._hydrated) {
+      return;
+    }
+
+    const position = this._diagramPositionOf(point);
     const context = this._placementContext();
 
     this._placing = true;
@@ -728,7 +1379,7 @@ export class UrbanArchimateEditor {
           }
 
           absorbDropResult(this._hydrated, result);
-          placeExistingRelation(context, objet);
+          this._addLabelsTo(placeExistingRelation(context, objet));
         } else {
           absorbDropResult(this._hydrated, result);
           placeElement(context, objet, position);
@@ -746,6 +1397,149 @@ export class UrbanArchimateEditor {
       this._toolbox?.disarm();
       this._armedTool = null;
       this._canvasHost.style.cursor = '';
+    }
+  }
+
+  /**
+   * Replaces the data of an already-loaded object with the version
+   * the host sends, and refreshes the drawing at once — no reload,
+   * no `changed` event (the object belongs to the host), the saved
+   * model and graphics stay identical. Works in read-only mode too.
+   *
+   * Refuses, naming the key: an unknown key, a changed `type`, the
+   * changed ends of a relationship, an invalid object, or an update
+   * whose rules resolve to another ArchiMate type (reload instead).
+   */
+  updateObject(objet: CartographyObject): void {
+    if (!this._hydrated || !this._built) {
+      throw new Error('aucun modèle chargé');
+    }
+
+    if (!objet || typeof objet.cle !== 'string' ||
+        !OBJECT_KEY_PATTERN.test(objet.cle)) {
+      throw new Error(
+        `mise à jour refusée : clé absente ou mal formée (« ${
+          objet && objet.cle } »)`);
+    }
+
+    if (typeof objet.type !== 'string' || !objet.type) {
+      throw new Error(
+        `la mise à jour de « ${ objet.cle } » ne porte pas de type`);
+    }
+
+    const document = (this._hydrated.documents || [])
+      .find((doc) => doc.data && doc.data.cle === objet.cle);
+
+    if (!document) {
+      throw new Error(
+        `la clé « ${ objet.cle } » est inconnue du modèle chargé`);
+    }
+
+    const ancien = document.data;
+
+    if (objet.type !== ancien.type) {
+      throw new Error(
+        `le type de « ${ objet.cle } » est figé : « ${ ancien.type } » ` +
+        `ne peut pas devenir « ${ objet.type } »`);
+    }
+
+    const isRelationship = !!(ancien.source && ancien.cible);
+
+    if (isRelationship) {
+      if (objet.source !== ancien.source || objet.cible !== ancien.cible) {
+        throw new Error(
+          `les extrémités de la relation « ${ objet.cle } » sont figées : ` +
+          'rebrancher une relation n\'est pas une mise à jour de données');
+      }
+    } else if (objet.source || objet.cible) {
+      throw new Error(
+        `« ${ objet.cle } » est un élément : il ne porte ni source ni cible`);
+    }
+
+    // translate the new data through the same rules as the load;
+    // the engine refuses an object without an applicable block
+    const index = indexRules(this._hydrated.regles.data);
+    const schemas = schemasOf(this._hydrated);
+    const traduit = translateObject(objet, isRelationship, index, schemas);
+    const avant = translateObject(ancien, isRelationship, index, schemas);
+
+    const concept = this._built.elementsById[ archimateIdOf(objet.cle) ];
+
+    if (!concept) {
+      throw new Error(
+        `la clé « ${ objet.cle } » est inconnue du modèle chargé`);
+    }
+
+    if (traduit.archimateType !== concept.type) {
+      throw new Error(
+        `la mise à jour de « ${ objet.cle } » change son type ArchiMate ` +
+        `(« ${ concept.type } » → « ${ traduit.archimateType } ») : ` +
+        'rechargez le modèle pour ce changement');
+    }
+
+    // from here on, nothing can refuse: apply
+    document.data = objet;
+
+    concept.name = traduit.name;
+    concept.documentation = traduit.documentation;
+
+    if (isRelationship) {
+      // attributes the old data carried but the new one dropped go away
+      for (const attribut of Object.keys(avant.attributes)) {
+        if (!(attribut in traduit.attributes)) {
+          concept[ attribut ] = undefined;
+        }
+      }
+      for (const [ attribut, valeur ] of Object.entries(traduit.attributes)) {
+        concept[ attribut ] = valeur;
+      }
+    }
+
+    // refresh every node, connection and label of the current view
+    // that places this object (other views rebuild when opened)
+    const registry = this._viewer.get('elementRegistry');
+    const graphicsFactory = this._viewer.get('graphicsFactory');
+
+    const placesConcept = (element: any) => {
+      const porteur = element.labelTarget || element;
+      const businessObject = porteur.businessObject || {};
+
+      return businessObject.elementRef === concept ||
+        businessObject.relationshipRef === concept;
+    };
+
+    const etiquettes = isRelationship
+      ? resolveLabels(objet, schemas.get(objet.type), traduit.name)
+      : null;
+
+    for (const element of registry.getAll()) {
+      if (!placesConcept(element)) {
+        continue;
+      }
+
+      if (element.labelTarget && element.uaRang !== undefined) {
+        // a configured connection label: its own value, recomputed
+        const etiquette = etiquettes && etiquettes[ element.uaRang ];
+        element.name = etiquette ? etiquette.texte : '';
+      } else {
+        element.name = traduit.name;
+      }
+
+      const gfx = registry.getGraphics(element);
+
+      if (gfx) {
+        graphicsFactory.update(
+          element.waypoints ? 'connection' : 'shape', element, gfx);
+      }
+    }
+
+    // a selected object shown in the built-in panel follows
+    const selection = this._viewer.get('selection', false);
+    const selected = selection && selection.get()[ 0 ];
+
+    if (selected && selected.businessObject &&
+        selected.businessObject.hostKey === objet.cle) {
+      this._showSelectionInGrid(objet.cle);
     }
   }
 
@@ -784,6 +1578,1065 @@ export class UrbanArchimateEditor {
     return exportExchange(this._hydrated);
   }
 
+  /**
+   * Centers the drawing of the current view on the screen and sets the
+   * zoom so that it can be read: the largest zoom at which the whole
+   * drawing fits with a margin, within [minZoom, maxZoom] — a small
+   * drawing keeps its natural size, a large one stays readable and
+   * overflows around its center. The framing comes from the model
+   * geometry, not from the displayed drawing.
+   *
+   * Returns the zoom applied, or null when nothing was framed: no
+   * model loaded, or a component without size (hidden) — the framing
+   * then applies as soon as the component is shown. No change event.
+   */
+  fit(options: FitOptions = {}): number | null {
+    const settings = { ...FIT_DEFAULTS, ...options };
+    const { padding, minZoom, maxZoom } = settings;
+
+    if (![ padding, minZoom, maxZoom ].every(Number.isFinite) ||
+        padding < 0 || minZoom <= 0 || maxZoom < minZoom) {
+      throw new Error(
+        'fit : padding ≥ 0 et 0 < minZoom ≤ maxZoom attendus');
+    }
+
+    if (!this._hydrated) {
+      return null;
+    }
+
+    const canvas = this._viewer.get('canvas');
+    const container: HTMLElement = canvas.getContainer();
+    const width = container.clientWidth;
+    const height = container.clientHeight;
+
+    if (!width || !height) {
+      this._pendingFit = settings;
+      return null;
+    }
+
+    this._pendingFit = null;
+    canvas.resized();
+
+    const bounds = drawingBounds(this._viewer);
+
+    if (!bounds) {
+      canvas.viewbox({ x: 0, y: 0, width, height });
+      return 1;
+    }
+
+    // room left once the margin is taken (the margin gives way on a
+    // component smaller than twice the padding)
+    const roomWidth = width > 2 * padding ? width - 2 * padding : width;
+    const roomHeight = height > 2 * padding ? height - 2 * padding : height;
+
+    const zoom = Math.min(maxZoom, Math.max(minZoom,
+      Math.min(roomWidth / Math.max(bounds.width, 1),
+        roomHeight / Math.max(bounds.height, 1))));
+
+    const viewWidth = width / zoom;
+    const viewHeight = height / zoom;
+
+    canvas.viewbox({
+      x: bounds.x + bounds.width / 2 - viewWidth / 2,
+      y: bounds.y + bounds.height / 2 - viewHeight / 2,
+      width: viewWidth,
+      height: viewHeight
+    });
+
+    return zoom;
+  }
+
+  /**
+   * Selects every object of the displayed view — elements,
+   * relationships, notes and frames; nothing of the other views — like
+   * Ctrl + A (Cmd + A on macOS) and the « Tout sélectionner » entry of
+   * the context menu. Emits `selection` once, like a click; the labels
+   * of the relationships are not counted apart. Returns how many
+   * objects are selected: 0, without any event, when the view is empty
+   * or no model is loaded. Works in read-only mode; the model and the
+   * drawing do not change.
+   */
+  selectAll(): number {
+    const elements = this._selectableElements();
+
+    if (!elements.length) {
+      return 0;
+    }
+
+    this._viewer.get('selection').select(elements);
+
+    return elements.length;
+  }
+
+  /** The objects of the displayed view a selection can hold. */
+  private _selectableElements(): any[] {
+    if (!this._hydrated || !this._built) {
+      return [];
+    }
+
+    // a relationship label belongs to its relationship
+    return viewElementsOf(this._viewer).filter((element) => !element.labelTarget);
+  }
+
+  /**
+   * Ctrl + A, Ctrl + C, Ctrl + V (Cmd on macOS) and the context menu
+   * of the drawing, in edit and read-only modes alike (paste does
+   * nothing in read-only mode).
+   */
+  private _bindMenuGestures(eventBus: any): void {
+    const keyboard = this._viewer.get('keyboard', false);
+
+    // the drawing's keyboard only listens while the drawing has the
+    // focus; elsewhere in the component, _onComponentKeydown takes
+    // over. Runs ahead of the inherited bindings (priority 1000).
+    keyboard?.addListener(2000, (context: any) => {
+      return this._shortcut(context.keyEvent) || undefined;
+    });
+
+    eventBus.on('element.contextmenu', (event: any) => {
+      this._openContextMenu(event);
+    });
+
+    // On macOS, Ctrl + click is a right click: some browsers also send
+    // the click, which must not select the element on its own (the
+    // context menu decides). Cmd + click keeps adding to the selection.
+    eventBus.on('element.click', 2000, (event: any) => {
+      const original = event.originalEvent;
+
+      if (isMac() && original && original.ctrlKey && !original.metaKey) {
+        event.stopPropagation();
+      }
+    });
+
+    // the menu floats over the drawing: it goes away when the drawing moves
+    eventBus.on('canvas.viewbox.changing', () => {
+      this._contextMenu.close();
+    });
+  }
+
+  /**
+   * Ctrl + A, Ctrl + C, Ctrl + V (Cmd on macOS): true when the key was
+   * one of them, handled or not. With text selected on the page,
+   * Ctrl + C copies that text, natively.
+   */
+  private _shortcut(event: KeyboardEvent): boolean {
+    if (event.altKey || !(event.ctrlKey || event.metaKey)) {
+      return false;
+    }
+
+    const key = event.key.toLowerCase();
+
+    if (key === 'a') {
+      this.selectAll();
+
+      return true;
+    }
+
+    if (key === 'c') {
+      if (hasTextSelection(this._root)) {
+        return false;
+      }
+
+      this.copy();
+
+      return true;
+    }
+
+    if (key === 'v') {
+      if (this.canPaste()) {
+        this._pasteGesture(this._pointerPoint());
+      }
+
+      return true;
+    }
+
+    return false;
+  }
+
+  /**
+   * A key pressed while the focus is in the component but not on the
+   * drawing (a view tab, a toolbox or zoom button). The drawing marks
+   * the keys it handled itself; a text field keeps its native
+   * shortcuts.
+   */
+  private _onComponentKeydown(event: KeyboardEvent): void {
+    if (event.defaultPrevented || isTextField(event.composedPath()[ 0 ])) {
+      return;
+    }
+
+    if (this._shortcut(event)) {
+      event.preventDefault();
+    }
+  }
+
+  /**
+   * A click in the component on something that takes no focus (a view
+   * tab, the toolbox background, a closed message) leaves the focus
+   * nowhere: the drawing takes it, so that its shortcuts (copy, paste,
+   * undo…) answer. Not after selecting text, which stays copiable.
+   */
+  private _focusDrawingAfterClick(): void {
+    if (document.activeElement !== document.body ||
+        hasTextSelection(this._root)) {
+      return;
+    }
+
+    this._viewer.get('canvas').focus();
+  }
+
+  private _listenOnRoot(
+      type: string, listener: EventListener, capture = false): void {
+    this._root.addEventListener(type, listener, capture);
+    this._rootListeners.push([ type, listener, capture ]);
+  }
+
+  /**
+   * Right click on the drawing: the component's menu instead of the
+   * browser's. On an element outside the selection, the element
+   * becomes the selection first; on a selected element, or on the
+   * background, the selection stays.
+   */
+  private _openContextMenu(event: any): void {
+    const original: MouseEvent | undefined = event.originalEvent;
+
+    if (!original) {
+      return;
+    }
+
+    original.preventDefault();
+
+    const canvas = this._viewer.get('canvas');
+    const selection = this._viewer.get('selection');
+
+    let target = event.element;
+
+    if (target && target.labelTarget) {
+      target = target.labelTarget;
+    }
+
+    if (target && target !== canvas.getRootElement() && !selection.isSelected(target)) {
+      selection.select(target);
+    }
+
+    // « Coller » puts the top-left corner of the group where the menu
+    // was asked
+    this._menuPoint = this._diagramPositionOf(original);
+
+    this._contextMenu.open(
+      this._contextMenuEntries(), original.clientX, original.clientY);
+  }
+
+  /** Entries of the context menu, computed each time it opens. */
+  private _contextMenuEntries(): ContextMenuEntry[] {
+    const mac = isMac();
+    const selection = this._viewer.get('selection');
+
+    return [
+      {
+        id: 'copy',
+        label: 'Copier',
+        shortcut: mac ? '⌘ C' : 'Ctrl + C',
+        disabled: !selection.get().length,
+        run: () => {
+          this.copy();
+        }
+      },
+      {
+        id: 'paste',
+        label: 'Coller',
+        shortcut: mac ? '⌘ V' : 'Ctrl + V',
+        disabled: !this.canPaste(),
+        run: () => {
+          this._pasteGesture(this._menuPoint);
+        }
+      },
+      {
+        id: 'select-all',
+        label: 'Tout sélectionner',
+        shortcut: mac ? '⌘ A' : 'Ctrl + A',
+        disabled: !this._selectableElements().length,
+        run: () => {
+          this.selectAll();
+        }
+      }
+    ];
+  }
+
+  // -------------------------------------------------------------------------
+  // Copy and paste
+  // -------------------------------------------------------------------------
+
+  /**
+   * Keeps the selection of the displayed view for a paste — in this
+   * view, another view, or another model of the page: Ctrl + C (Cmd +
+   * C on macOS) and the « Copier » entry of the context menu. Kept:
+   * the selected elements, notes and frames with what is drawn in
+   * them, the selected relations, and the relations between two
+   * copied elements; for each, its key (the data is read again at
+   * paste time), its size, its place in the group and its nesting.
+   *
+   * Returns how many objects were copied and emits `copy`; 0, without
+   * event, when nothing is selected (the previous copy stays). Works
+   * in read-only mode. Neither the model nor the drawing change; the
+   * system clipboard is never written.
+   */
+  copy(): number {
+    if (!this._hydrated || !this._built) {
+      return 0;
+    }
+
+    const selected = this._viewer.get('selection').get();
+
+    if (!selected.length) {
+      return 0;
+    }
+
+    const clip = clipOf(selected, viewElementsOf(this._viewer));
+    const count = clip.nodes.length + clip.relations.length;
+
+    if (!count) {
+      return 0;
+    }
+
+    writeClip(clip);
+    this._emit('copy', { count });
+
+    return count;
+  }
+
+  /**
+   * Whether `paste()` would paste: something was copied on the page,
+   * a model is loaded, and the editor is not read-only.
+   */
+  canPaste(): boolean {
+    return !this._readOnly && !!this._hydrated && !!this._built &&
+      !!this._currentVue && hasClip();
+  }
+
+  /**
+   * Pastes what was copied into the displayed view, as ONE operation
+   * (one undo, one `changed` event): Ctrl + V (Cmd + V on macOS) and
+   * the « Coller » entry of the context menu. The pasted elements and
+   * relations are the SAME objects (same keys), never duplicates;
+   * notes and frames are pasted as new ones, with their text.
+   *
+   * `position`: where the top-left corner of the group goes, in the
+   * coordinates of the drawing (those of the graphics file). Without
+   * it, under the pointer when the pointer is over the drawing,
+   * otherwise centered in the visible part. The group keeps its
+   * relative positions, its sizes and its nesting (kept when the
+   * parent is pasted too, or already in the view).
+   *
+   * The `paste` delegate decides what may be placed, and gives the
+   * current data; without it, only the objects already loaded are
+   * placed. An element the view already places is not placed twice:
+   * the pasted relations connect to it. A relation is placed only
+   * when both its ends are in the view after the paste.
+   *
+   * Resolves to the report — also emitted as `paste` and shown in a
+   * message; to null, doing nothing, when nothing was copied, in
+   * read-only mode, without model, or while a placement is under
+   * way. A failing delegate, or a wrong answer, rejects (shown in the
+   * message too): nothing is placed.
+   */
+  async paste(position?: { x: number, y: number }): Promise<PasteReport | null> {
+    if (position !== undefined && (!position ||
+        !Number.isFinite(position.x) || !Number.isFinite(position.y))) {
+      throw new TypeError(
+        'paste : la position doit être { x, y }, en coordonnées du dessin');
+    }
+
+    const clip = readClip();
+
+    if (!clip || !this.canPaste() || this._placing) {
+      return null;
+    }
+
+    return this._paste(clip, this._pastePoint(clip, position || this._pointerPoint()));
+  }
+
+  /** A paste asked by a gesture: a failure is shown, not thrown. */
+  private _pasteGesture(point: { x: number, y: number } | null): void {
+    const clip = readClip();
+
+    if (!clip || !this.canPaste() || this._placing) {
+      return;
+    }
+
+    this._paste(clip, this._pastePoint(clip, point)).catch(() => {
+      // already shown in the message
+    });
+  }
+
+  /** Diagram position of the pointer, while it is over the drawing. */
+  private _pointerPoint(): { x: number, y: number } | null {
+    return this._pointer ? this._diagramPositionOf(this._pointer) : null;
+  }
+
+  /**
+   * Top-left corner of a pasted group: the given point, or the group
+   * centered in the visible part of the drawing.
+   */
+  private _pastePoint(
+      clip: Clip,
+      point: { x: number, y: number } | null
+  ): { x: number, y: number } {
+
+    if (point) {
+      return point;
+    }
+
+    const viewbox = this._viewer.get('canvas').viewbox();
+
+    return {
+      x: viewbox.x + (viewbox.width - clip.width) / 2,
+      y: viewbox.y + (viewbox.height - clip.height) / 2
+    };
+  }
+
+  private async _paste(
+      clip: Clip,
+      origin: { x: number, y: number }
+  ): Promise<PasteReport> {
+
+    const hydrated = this._hydrated!;
+    const context = this._placementContext();
+    const { view } = context;
+    const vueId = context.vue.id;
+
+    // the host may answer after the user moved on: nothing is pasted
+    // into another view or another model than the one asked
+    const guard = () => {
+      if (this._hydrated !== hydrated || this._currentVue?.id !== vueId ||
+          this._built?.viewsByVueId.get(vueId) !== view) {
+        throw new Error(
+          'la vue affichée a changé pendant le collage : rien n\'a été collé');
+      }
+    };
+
+    const report: PasteReport = {
+      vueId,
+      placed: [],
+      notes: 0,
+      frames: 0,
+      alreadyInView: [],
+      refused: [],
+      skipped: []
+    };
+
+    // what the view already places is not placed a second time
+    const there = new Set<ObjectKey>();
+
+    for (const node of clip.nodes) {
+      if (node.key && findNodeOfKey(view, node.key)) {
+        there.add(node.key);
+      }
+    }
+
+    for (const relation of clip.relations) {
+      if (findConnectionOfKey(view, relation.key)) {
+        there.add(relation.key);
+      }
+    }
+
+    report.alreadyInView = [ ...there ];
+
+    // the objects to place, each once, with the kind the copy saw
+    const wanted = new Map<ObjectKey, PasteWanted>();
+
+    for (const node of clip.nodes) {
+      if (node.key && !there.has(node.key) && !wanted.has(node.key)) {
+        wanted.set(node.key, { relation: false, label: node.label });
+      }
+    }
+
+    for (const relation of clip.relations) {
+      if (!there.has(relation.key) && !wanted.has(relation.key)) {
+        wanted.set(relation.key, { relation: true, label: relation.label });
+      }
+    }
+
+    this._placing = true;
+
+    try {
+      const accepted = await this._pasteObjects(wanted, report, guard);
+
+      guard();
+
+      this._placePaste(clip, origin, accepted, there, report);
+    } catch (error) {
+      this._notice.show([ String((error as Error).message || error) ], { error: true });
+
+      throw error;
+    } finally {
+      this._placing = false;
+      this._toolbox?.setBusy(false);
+    }
+
+    this._notice.show(reportLines(report), {
+      persistent: report.refused.length + report.skipped.length > 0
+    });
+
+    this._emit('paste', report);
+
+    return report;
+  }
+
+  /**
+   * The data of the objects to place: asked to the host (`paste`
+   * delegate) in one call, or read from the loaded model. Refused and
+   * left-aside objects go to the report.
+   */
+  private async _pasteObjects(
+      wanted: Map<ObjectKey, PasteWanted>,
+      report: PasteReport,
+      guard: () => void
+  ): Promise<Map<ObjectKey, CartographyObject>> {
+
+    const accepted = new Map<ObjectKey, CartographyObject>();
+
+    const skip = (key: ObjectKey, reason: string) => {
+      report.skipped.push({ key, label: wanted.get(key)!.label, reason });
+    };
+
+    if (!wanted.size) {
+      return accepted;
+    }
+
+    if (!this._delegates.paste) {
+      // no delegate: the objects already loaded, no viewpoint check
+      for (const [ key, { relation } ] of wanted) {
+        const objet = this._liveObject(key);
+        const problem = objet
+          ? this._pasteProblem(objet, relation)
+          : 'absent du modèle chargé';
+
+        if (problem) {
+          skip(key, problem);
+        } else {
+          accepted.set(key, objet!);
+        }
+      }
+
+      return accepted;
+    }
+
+    this._toolbox?.setBusy(true);
+
+    const result = checkPasteResult(
+      await this._delegates.paste([ ...wanted.keys() ], this._toolboxContext()));
+
+    guard();
+
+    const hydrated = this._hydrated!;
+
+    absorbPasteTypes(hydrated, result);
+
+    const refused = new Set<ObjectKey>();
+
+    for (const refusal of result.refused || []) {
+      if (wanted.has(refusal.key) && !refused.has(refusal.key)) {
+        refused.add(refusal.key);
+        report.refused.push({
+          key: refusal.key,
+          label: wanted.get(refusal.key)!.label,
+          reason: refusal.reason
+        });
+      }
+    }
+
+    // keys that were not asked are ignored; the first answer counts
+    const returned = new Map<ObjectKey, { chemin: string, data: CartographyObject }>();
+
+    for (const ref of result.objects) {
+      const key = ref.data.cle;
+
+      if (wanted.has(key) && !refused.has(key) && !returned.has(key)) {
+        returned.set(key, { chemin: ref.chemin, data: structuredClone(ref.data) });
+      }
+    }
+
+    const documents = hydrated.documents || (hydrated.documents = []);
+
+    for (const [ key, { relation } ] of wanted) {
+      if (refused.has(key)) {
+        continue;
+      }
+
+      const ref = returned.get(key);
+
+      if (!ref) {
+        skip(key, 'l\'hôte ne l\'a pas rendu');
+        continue;
+      }
+
+      const problem = this._pasteProblem(ref.data, relation);
+
+      if (problem) {
+        skip(key, problem);
+        continue;
+      }
+
+      if (documents.some((doc) => doc.data && doc.data.cle === key)) {
+        // a loaded object: the host's data replaces it, and every
+        // drawing of it follows (the pasted one is drawn from it)
+        try {
+          this.updateObject(ref.data);
+        } catch (error) {
+          skip(key, String((error as Error).message || error));
+          continue;
+        }
+      } else {
+        documents.push(ref);
+      }
+
+      accepted.set(key, ref.data);
+    }
+
+    return accepted;
+  }
+
+  /** Why an object cannot be pasted as copied, or null. */
+  private _pasteProblem(objet: CartographyObject, relation: boolean): string | null {
+    const isRelation = !!(objet.source && objet.cible);
+
+    if (relation && !isRelation) {
+      return 'ce n\'est plus une relation';
+    }
+
+    if (!relation && isRelation) {
+      return 'ce n\'est plus un élément';
+    }
+
+    // the rules must translate it, or placing it would fail midway
+    try {
+      translateObject(objet, isRelation,
+        indexRules(this._hydrated!.regles.data), schemasOf(this._hydrated!));
+    } catch (error) {
+      return String((error as Error).message || error);
+    }
+
+    return null;
+  }
+
+  /**
+   * Places the clip in the displayed view, in ONE command (one undo,
+   * one `changed`), then selects what was pasted. Nothing that can
+   * fail is left for the command: every check is done before.
+   */
+  private _placePaste(
+      clip: Clip,
+      origin: { x: number, y: number },
+      accepted: Map<ObjectKey, CartographyObject>,
+      there: Set<ObjectKey>,
+      report: PasteReport
+  ): void {
+
+    const context = this._placementContext();
+    const { view } = context;
+    const registry = this._viewer.get('elementRegistry');
+
+    const shapeOfKey = (key: ObjectKey) => {
+      const node = findNodeOfKey(view, key);
+
+      return node ? registry.get(node.id) : null;
+    };
+
+    const nameOfKey = (key: ObjectKey) =>
+      clip.nodes.find((node) => node.key === key)?.label ||
+      this._viewer._elementsById?.[ archimateIdOf(key) ]?.name ||
+      key;
+
+    // elements placed by this paste: accepted (and not there yet)
+    const pasted = new Set(clip.nodes
+      .filter((node) => node.key && accepted.has(node.key))
+      .map((node) => node.key!));
+
+    // a relation is placed only with both ends in the view afterwards
+    const relations: { relation: ClipRelation, objet: CartographyObject }[] = [];
+
+    for (const relation of clip.relations) {
+      const objet = accepted.get(relation.key);
+
+      if (!objet) {
+        continue;
+      }
+
+      const missing = [ ...new Set([ objet.source!, objet.cible! ]) ]
+        .filter((end) => !pasted.has(end) && !findNodeOfKey(view, end))
+        .map((end) => `« ${ nameOfKey(end) } »`);
+
+      if (missing.length) {
+        report.skipped.push({
+          key: relation.key,
+          label: relation.label,
+          reason: missing.length > 1
+            ? `ses extrémités ${ missing.join(' et ') } ne sont pas dans la vue`
+            : `son extrémité ${ missing[ 0 ] } n'est pas dans la vue`
+        });
+        continue;
+      }
+
+      relations.push({ relation, objet });
+    }
+
+    const viewOnly = clip.nodes.some((node) => node.kind !== 'element');
+
+    if (!pasted.size && !viewOnly && !relations.length) {
+      return; // nothing to place: no command, no undo step, no event
+    }
+
+    const created: any[] = [];
+
+    const left = Math.round(origin.x);
+    const top = Math.round(origin.y);
+
+    this._viewer.get('commandStack').execute(PASTE_COMMAND, { run: () => {
+
+      // where each copied node ended up: its shape, and how far it
+      // moved from its copied place (the nodes drawn in it move alike)
+      const resolved: (PastePlacement | null)[] = [];
+      const byKey = new Map<ObjectKey, PastePlacement>();
+
+      clip.nodes.forEach((node, index) => {
+        let host: any;
+        let dx = left;
+        let dy = top;
+
+        const copiedParent = node.parent !== undefined ? resolved[ node.parent ] : null;
+
+        if (copiedParent) {
+          ({ shape: host, dx, dy } = copiedParent);
+        } else if (node.outerParent) {
+          const outer = shapeOfKey(node.outerParent.key);
+
+          if (outer) {
+            host = outer;
+            dx = outer.x - node.outerParent.x;
+            dy = outer.y - node.outerParent.y;
+          }
+        }
+
+        const existing = (shape: any): PastePlacement | null => shape
+          ? { shape, dx: shape.x - node.x, dy: shape.y - node.y, pasted: false }
+          : null;
+
+        if (node.kind === 'element') {
+          const key = node.key!;
+
+          if (byKey.has(key)) {
+            resolved[ index ] = existing(byKey.get(key)!.shape);
+            return;
+          }
+
+          if (there.has(key)) {
+            resolved[ index ] = existing(shapeOfKey(key));
+            return;
+          }
+
+          const objet = accepted.get(key);
+
+          if (!objet) {
+            resolved[ index ] = null;
+            return;
+          }
+        }
+
+        const options = { size: { width: node.width, height: node.height }, host };
+
+        // createShape takes the center
+        const center = {
+          x: node.x + dx + Math.round(node.width / 2),
+          y: node.y + dy + Math.round(node.height / 2)
+        };
+
+        let shape;
+
+        if (node.kind === 'element') {
+          shape = placeElement(context, accepted.get(node.key!)!, center, options);
+          report.placed.push(node.key!);
+        } else if (node.kind === 'note') {
+          shape = placeNote(context, center, node.label, options);
+          report.notes++;
+        } else {
+          shape = placeFrame(context, center, node.label, options);
+          report.frames++;
+        }
+
+        const placement = { shape, dx, dy, pasted: true };
+
+        resolved[ index ] = placement;
+        created.push(shape);
+
+        if (node.key) {
+          byKey.set(node.key, placement);
+        }
+      });
+
+      const modeling = this._viewer.get('modeling');
+      const docking = this._viewer.get('connectionDocking', false);
+
+      const middle = (shape: any) => ({
+        x: shape.x + shape.width / 2,
+        y: shape.y + shape.height / 2
+      });
+
+      for (const { relation, objet } of relations) {
+        const connection = placeExistingRelation(context, objet);
+
+        const source = relation.sourceNode !== undefined ? resolved[ relation.sourceNode ] : null;
+        const target = relation.targetNode !== undefined ? resolved[ relation.targetNode ] : null;
+
+        // both ends pasted together, by the same move: the line keeps
+        // its copied path, and its labels their place along it
+        if (source && target && source.pasted && target.pasted &&
+            source.dx === target.dx && source.dy === target.dy &&
+            connection.source === source.shape && connection.target === target.shape) {
+
+          if (relation.bendpoints.length && docking) {
+            const waypoints = [
+              middle(connection.source),
+              ...relation.bendpoints.map((point) => ({
+                x: point.x + source.dx,
+                y: point.y + source.dy
+              })),
+              middle(connection.target)
+            ];
+
+            modeling.updateWaypoints(connection, docking.getCroppedWaypoints({
+              type: connection.type,
+              businessObject: connection.businessObject,
+              source: connection.source,
+              target: connection.target,
+              waypoints
+            }));
+          }
+
+          if (relation.labels) {
+            connection.businessObject.uaLabels = structuredClone(relation.labels);
+          }
+        }
+
+        this._addLabelsTo(connection);
+
+        created.push(connection);
+        report.placed.push(relation.key);
+      }
+    } });
+
+    // what was pasted becomes the selection
+    if (created.length) {
+      this._viewer.get('selection').select(created);
+    }
+  }
+
+  /**
+   * Searches the objects (elements and relationships) placed in the
+   * views of the model: those whose label — the name drawn on the
+   * diagram, or the key of an object without name — contains the
+   * text, case and accents ignored. Resolves to their key and label;
+   * labels that start with the text first, then the others, each
+   * group in alphabetical order. An empty text lists every placed
+   * object; no model loaded gives an empty list.
+   *
+   * With the `search` delegate, the host decides: it receives every
+   * placed object with the verdict above and its live data, and
+   * returns the keys to keep, in order. Its rejection, or an answer
+   * that is not an array of keys, rejects the search.
+   *
+   * Read-only: nothing changes on the diagram, no event.
+   */
+  async search(texte: string): Promise<ObjectMatch[]> {
+    if (typeof texte !== 'string') {
+      throw new TypeError('search : le texte cherché doit être une chaîne');
+    }
+
+    if (!this._hydrated || !this._built) {
+      return [];
+    }
+
+    const placed = this._placedObjects();
+
+    if (!this._delegates.search) {
+      return searchObjects(placed.values(), texte);
+    }
+
+    // every placed object carries data (checked at load, absorbed at
+    // drop and connect); the host gets copies, it cannot alter the model
+    const objects: (ObjectMatch & { objet: CartographyObject })[] = [];
+
+    for (const { cle, libelle } of placed.values()) {
+      const objet = this._liveObject(cle);
+
+      if (objet) {
+        objects.push({ cle, libelle, objet: structuredClone(objet) });
+      }
+    }
+
+    const cles = await this._delegates.search(texte, searchCandidates(objects, texte));
+
+    return delegatedMatches(cles, placed);
+  }
+
+  /**
+   * Selects the object of the given key (as search() returns it):
+   * every placement of it in the displayed view. When the displayed
+   * view does not place it, the first view that does is opened first
+   * (`vue.changed`). The selection is scrolled into sight when it is
+   * out of the screen, zoom unchanged. Emits `selection`, like a
+   * click; the model and the drawing do not change.
+   *
+   * Resolves to false, changing nothing, when no model is loaded or no
+   * view places the object.
+   */
+  async select(cle: ObjectKey): Promise<boolean> {
+    if (typeof cle !== 'string') {
+      throw new TypeError('select : la clé de l\'objet doit être une chaîne');
+    }
+
+    if (!this._hydrated || !this._built) {
+      return false;
+    }
+
+    const placed = this._placedObjects().get(cle);
+
+    if (!placed) {
+      return false;
+    }
+
+    if (!this._currentVue || !placed.vueIds.includes(this._currentVue.id)) {
+      await this.setCurrentVue(placed.vueIds[ 0 ]);
+    }
+
+    // the shapes and connections that place the object (not their labels)
+    const placements = viewElementsOf(this._viewer).filter((element) =>
+      !element.labelTarget &&
+      element.businessObject &&
+      element.businessObject.hostKey === cle);
+
+    if (!placements.length) {
+      return false;
+    }
+
+    this._viewer.get('selection').select(placements);
+
+    // hidden component: no screen to scroll on
+    const canvas = this._viewer.get('canvas');
+    const container: HTMLElement = canvas.getContainer();
+
+    if (container.clientWidth && container.clientHeight) {
+      canvas.resized();
+      canvas.scrollToElement(placements);
+    }
+
+    return true;
+  }
+
+  /** The objects placed in the views of the live model, by key. */
+  private _placedObjects(): Map<ObjectKey, PlacedObject> {
+    return placedObjects(this._hydrated!.vues || [], this._built!.viewsByVueId);
+  }
+
+  /**
+   * Live data of an object: its loaded document (as updated by
+   * `updateObject`), or a relationship drawn in this session.
+   */
+  private _liveObject(cle: ObjectKey): CartographyObject | undefined {
+    if (!this._hydrated) {
+      return undefined;
+    }
+
+    return (this._hydrated.documents || [])
+      .find((doc) => doc.data && doc.data.cle === cle)?.data ||
+      this._newRelationships.find((relation) => relation.cle === cle);
+  }
+
+  /** What the component can export (urban-* export standard). */
+  getExportCapabilities(): Promise<ExportCapabilities> {
+    return UrbanArchimateEditor.getExportCapabilities();
+  }
+
+  /** Same, without any editor: static, before any load. */
+  static getExportCapabilities(): Promise<ExportCapabilities> {
+    return Promise.resolve(exportCapabilities());
+  }
+
+  /**
+   * Produces an export of the loaded model (urban-* export standard):
+   * any view, from the live state of the drawing, without changing
+   * the view, the selection or the zoom, and without any event.
+   */
+  exportDiagram(request: ExportRequest): Promise<ExportResult> {
+    return runExport({
+      model: this._hydrated ? this._liveModel() : null,
+      currentVueId: this._currentVue ? this._currentVue.id : null,
+      tokenSource: this._canvasHost,
+      createEditor: renderTwinEditor,
+      exchange: () => this.exportExchange()
+    }, request);
+  }
+
+  /**
+   * Export of a hydrated model without any editor (an element loaded
+   * but never attached to the page). `tokenSource` gives the theme
+   * tokens when it is in a document.
+   */
+  static exportModel(
+      input: string | HydratedModel | null,
+      request: ExportRequest,
+      tokenSource: Element | null = null
+  ): Promise<ExportResult> {
+    let model: HydratedModel | null = null;
+
+    try {
+      model = input ? loadHydratedModel(input).model : null;
+    } catch {
+      model = null;
+    }
+
+    return runExport({
+      model,
+      currentVueId: null,
+      tokenSource,
+      createEditor: renderTwinEditor,
+      exchange: () => exportExchange(model!)
+    }, request);
+  }
+
+  /**
+   * The live state of the model as a hydrated model: the saved form
+   * (views, retained keys, graphics) over the loaded documents, plus
+   * the relationships drawn in this session.
+   */
+  private _liveModel(): HydratedModel {
+    const hydrated = this._hydrated!;
+    const saved = this.save();
+    const kept = new Set(saved.modele.documents || []);
+
+    const model: HydratedModel = {
+      ...hydrated,
+      graphique: { ...hydrated.graphique, data: saved.graphique },
+      documents: [
+        ...(hydrated.documents || []).filter((doc) => kept.has(doc.chemin)),
+        ...saved.nouvellesRelations.map((relation) => ({
+          chemin: `nouvelles-relations/${ relation.cle }.yaml`,
+          data: relation
+        }))
+      ],
+      vues: saved.modele.vues
+    };
+
+    if (saved.modele.elements) {
+      model.elements = saved.modele.elements;
+    }
+
+    if (saved.modele.relationships) {
+      model.relationships = saved.modele.relationships;
+    }
+
+    return model;
+  }
+
   on(event: string, listener: Listener): void {
     if (!this._listeners.has(event)) {
       this._listeners.set(event, new Set());
@@ -797,12 +2650,30 @@ export class UrbanArchimateEditor {
   }
 
   destroy(): void {
+    if (this._onEscape) {
+      window.removeEventListener('keydown', this._onEscape);
+      this._onEscape = null;
+    }
+    if (this._onTab) {
+      window.removeEventListener('keydown', this._onTab);
+      this._onTab = null;
+    }
+    for (const [ type, listener, capture ] of this._rootListeners) {
+      this._root.removeEventListener(type, listener, capture);
+    }
+    this._rootListeners = [];
+    if (this._toolboxTimer) {
+      clearTimeout(this._toolboxTimer);
+      this._toolboxTimer = null;
+    }
     this._resizeObserver?.disconnect();
     this._resizeObserver = null;
     this._viewer.destroy();
     this._toolbox?.destroy();
     this._grid?.destroy();
     this._viewTabs?.destroy();
+    this._contextMenu.destroy();
+    this._notice.destroy();
     this._listeners.clear();
   }
 
@@ -826,6 +2697,45 @@ export const DIAGRAM_FONT_DEFAULT = '\'IBM Plex Sans\', system-ui, sans-serif';
  * token as resolved on the canvas (the host may override it), else the
  * component default.
  */
+/** Stable signature of a toolbox context (keys only). */
+const NON_TEXT_INPUTS = new Set([
+  'button', 'checkbox', 'color', 'file', 'image', 'radio', 'range',
+  'reset', 'submit'
+]);
+
+/** A field where Ctrl + A / C / V act on text. */
+function isTextField(target: EventTarget | undefined): boolean {
+  if (!(target instanceof HTMLElement)) {
+    return false;
+  }
+
+  if (target.isContentEditable ||
+      target instanceof HTMLTextAreaElement ||
+      target instanceof HTMLSelectElement) {
+    return true;
+  }
+
+  return target instanceof HTMLInputElement && !NON_TEXT_INPUTS.has(target.type);
+}
+
+/** Text selected on the page, in the component's shadow tree or not. */
+function hasTextSelection(element: HTMLElement): boolean {
+  const scope = element.getRootNode() as { getSelection?: () => Selection | null };
+  const selection = scope.getSelection?.() || document.getSelection();
+
+  return !!selection && !selection.isCollapsed && String(selection).trim() !== '';
+}
+
+function signatureOf(
+    context: import('../contract/types.ts').ToolboxContext
+): string {
+  return JSON.stringify([
+    context.vueId,
+    [ ...(context.elements || []) ].sort(),
+    [ ...(context.elementsVue || []) ].sort()
+  ]);
+}
+
 function diagramFont(element: HTMLElement): string {
   const value = element.isConnected
     ? getComputedStyle(element).getPropertyValue('--ua-police-diagramme').trim()
@@ -866,3 +2776,8 @@ function notationTokens(element: HTMLElement): Record<string, string> {
   return palette;
 }
 
+
+/** The read-only editor of the export render twin (src/export/twin.ts). */
+function renderTwinEditor(container: HTMLElement): UrbanArchimateEditor {
+  return new UrbanArchimateEditor({ container, readOnly: true, propertyPanel: false });
+}

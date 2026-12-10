@@ -15,6 +15,20 @@ import inherits from 'inherits-browser';
 
 import ContextPadModule from 'diagram-js/lib/features/context-pad/index.js';
 import RuleProvider from 'diagram-js/lib/features/rules/RuleProvider.js';
+import CommandInterceptor from 'diagram-js/lib/command/CommandInterceptor.js';
+
+import {
+  hasPrimaryModifier,
+  isPrimaryButton
+} from 'diagram-js/lib/util/Mouse.js';
+
+import {
+  LARGEUR_MAX,
+  LARGEUR_MIN,
+  measureLabel,
+  midpointAt,
+  writeLabelGeometry
+} from './connection-labels.ts';
 
 /** Set by the editor facade: receives (sourceShape, targetShape). */
 export interface ConnectRequestHandler {
@@ -161,10 +175,174 @@ UaReconnectRule.prototype.init = function(this: any) {
 
 UaReconnectRule.$inject = [ 'eventBus' ];
 
+/**
+ * Keeps the stored geometry of connection labels (uaLabels on the
+ * moddle view connection) in step with the drawing:
+ *
+ * - moving a label writes its {position, dx, dy} relative to the
+ *   line (back to nothing when it sits at its default place);
+ * - re-routing a line, or moving one of its ends, carries the labels
+ *   of rank >= 1 along (the engine's own LabelBehavior already moves
+ *   the first label).
+ */
+function UaLabelGeometryBehavior(this: any, eventBus: any, modeling: any) {
+  (CommandInterceptor as any).call(this, eventBus);
+
+  const syncMovedLabel = (event: any) => {
+    const shape = event.context.shape;
+
+    if (shape && shape.labelTarget && shape.uaRang !== undefined) {
+      writeLabelGeometry(shape.labelTarget, shape);
+    }
+  };
+
+  this.executed([ 'shape.move', 'shape.resize' ], syncMovedLabel);
+  this.reverted([ 'shape.move', 'shape.resize' ], syncMovedLabel);
+
+  // undoing a node move reverts the labels BEFORE the connection
+  // waypoints, so the geometry written then is relative to the
+  // not-yet-reverted midpoint: recompute once the waypoints are back
+  this.reverted(
+    [ 'connection.layout', 'connection.updateWaypoints' ],
+    (event: any) => {
+      const connection = event.context.connection;
+
+      for (const label of (connection && connection.labels) || []) {
+        if (label.uaRang !== undefined && label.parent) {
+          writeLabelGeometry(connection, label);
+        }
+      }
+    });
+
+  this.postExecuted(
+    [ 'connection.layout', 'connection.updateWaypoints' ],
+    (event: any) => {
+      const context = event.context;
+      const connection = context.connection;
+      const oldWaypoints = context.oldWaypoints;
+      const newWaypoints = context.newWaypoints || connection.waypoints;
+
+      if (!connection || !oldWaypoints || !newWaypoints) {
+        return;
+      }
+
+      const avant = midpointAt(oldWaypoints);
+      const apres = midpointAt(newWaypoints);
+      const delta = { x: apres.x - avant.x, y: apres.y - avant.y };
+
+      if (!delta.x && !delta.y) {
+        return;
+      }
+
+      for (const label of connection.labels || []) {
+        if (label.uaRang !== undefined && label.uaRang > 0 && label.parent) {
+          modeling.moveShape(label, delta);
+        }
+      }
+    });
+}
+
+inherits(UaLabelGeometryBehavior, CommandInterceptor as any);
+
+UaLabelGeometryBehavior.$inject = [ 'eventBus', 'modeling' ];
+
+/**
+ * Resizing a connection label by hand adjusts its WIDTH: the text
+ * wraps again at the new width and the height follows it. The width
+ * is clamped to 40..600 and stored with the label's geometry
+ * (`uaLabels[rang].largeur`, written by the shared sync on
+ * shape.resize); back at its default width, nothing stays stored.
+ */
+function UaLabelResizeBehavior(
+    this: any, eventBus: any, textRenderer: any) {
+  (CommandInterceptor as any).call(this, eventBus);
+
+  // floor for the live drag (diagram-js honors minDimensions)
+  eventBus.on('resize.start', 1500, (event: any) => {
+    const shape = event.context.shape;
+
+    if (shape && shape.uaRang !== undefined) {
+      event.context.minDimensions = { width: LARGEUR_MIN, height: 10 };
+    }
+  });
+
+  // the command applies the FINAL bounds (clamped width, measured
+  // height), so undo and redo replay them exactly
+  this.preExecute([ 'shape.resize' ], (event: any) => {
+    const context = event.context;
+    const shape = context.shape;
+
+    if (!shape || shape.uaRang === undefined || !context.newBounds) {
+      return;
+    }
+
+    const largeur = Math.min(
+      Math.max(Math.round(context.newBounds.width), LARGEUR_MIN),
+      LARGEUR_MAX);
+
+    const mesure = measureLabel(
+      textRenderer, shape.name || '', !!shape.uaFond, largeur);
+
+    context.newBounds = {
+      x: Math.round(context.newBounds.x),
+      y: Math.round(context.newBounds.y),
+      width: mesure.width,
+      height: mesure.height
+    };
+  });
+}
+
+inherits(UaLabelResizeBehavior, CommandInterceptor as any);
+
+UaLabelResizeBehavior.$inject = [ 'eventBus', 'textRenderer' ];
+
+/**
+ * Ctrl + click (Cmd + click on macOS) adds an element to the
+ * selection or removes it, like Shift + click. diagram-js only
+ * listens to the Shift modifier, so this runs ahead of its
+ * SelectionBehavior (priority 1500 > default 1000) and stops the
+ * event once handled. Ctrl + drag and the lasso keep their behavior:
+ * a drag never ends in an `element.click`.
+ */
+function UaPrimaryClickSelection(
+    this: any, eventBus: any, selection: any, canvas: any) {
+
+  eventBus.on('element.click', 1500, (event: any) => {
+    if (!isPrimaryButton(event) || !hasPrimaryModifier(event)) {
+      return;
+    }
+
+    const element = event.element;
+
+    // a Ctrl + click on the view background keeps the default
+    // behavior (plain click: the selection empties)
+    if (!element || element === canvas.getRootElement()) {
+      return;
+    }
+
+    if (selection.isSelected(element)) {
+      selection.deselect(element);
+    } else {
+      selection.select(element, true);
+    }
+
+    event.stopPropagation();
+  });
+}
+
+UaPrimaryClickSelection.$inject = [ 'eventBus', 'selection', 'canvas' ];
+
 export default {
   __depends__: [ ContextPadModule ],
-  __init__: [ 'uaContextPadProvider', 'uaConnectBehavior', 'uaReconnectRule' ],
+  __init__: [
+    'uaContextPadProvider', 'uaConnectBehavior', 'uaReconnectRule',
+    'uaLabelGeometryBehavior', 'uaLabelResizeBehavior',
+    'uaPrimaryClickSelection'
+  ],
   uaContextPadProvider: [ 'type', UaContextPadProvider ],
   uaConnectBehavior: [ 'type', UaConnectBehavior ],
-  uaReconnectRule: [ 'type', UaReconnectRule ]
+  uaReconnectRule: [ 'type', UaReconnectRule ],
+  uaLabelGeometryBehavior: [ 'type', UaLabelGeometryBehavior ],
+  uaLabelResizeBehavior: [ 'type', UaLabelResizeBehavior ],
+  uaPrimaryClickSelection: [ 'type', UaPrimaryClickSelection ]
 };

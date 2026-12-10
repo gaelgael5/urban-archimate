@@ -7,74 +7,74 @@
  *   pierce the shadow boundary: interface and notation palette (layer
  *   colors, strokes, labels — read when the editor is created);
  * - same contract as the `UrbanArchimateEditor` facade: `delegates`,
- *   `loadModel`, `save`, `exportExchange`, view management, and the
- *   `changed` / `selection` / `vue-changed` / `import-done` events
- *   (CustomEvent, payload in `detail`).
+ *   `loadModel`, `save`, `exportExchange`, view management, copy and
+ *   paste, and the `changed` / `selection` / `vue-changed` /
+ *   `import-done` / `copy` / `paste` events (CustomEvent, payload in
+ *   `detail`).
  */
 
-import diagramCss from 'diagram-js/assets/diagram-js.css?inline';
-import uiCss from '../../assets/urban-archimate-ui.css?inline';
-
 import type {
+  CartographyObject,
   Delegates,
   HydratedModel,
+  ObjectKey,
+  ObjectMatch,
+  PasteReport,
   SaveResult
 } from '../contract/types.ts';
 
-import { UrbanArchimateEditor } from '../editor/UrbanArchimateEditor.ts';
+import { UrbanArchimateEditor, type FitOptions } from '../editor/UrbanArchimateEditor.ts';
+import { COMPONENT_STYLES } from './styles.ts';
 
-const COMPONENT_CSS = `
-:host {
-  display: block;
-  width: 100%;
-  height: 100%;
-  font-family: var(--ua-police, system-ui, sans-serif);
-}
+import { loadHydratedModel } from '../model/load.ts';
+import { applyRules } from '../rules/engine.ts';
 
-.ua-racine {
-  width: 100%;
-  height: 100%;
-}
-
-/* minimal context pad glyphs (no embedded icon catalogue) */
-.ua-pad-relier::before {
-  content: '→';
-  font-weight: 700;
-}
-
-.ua-pad-retirer::before {
-  content: '✕';
-  font-weight: 700;
-}
-`;
+import type {
+  ExportCapabilities,
+  ExportRequest,
+  ExportResult
+} from '../export/types.ts';
 
 export class UrbanArchimateElement extends HTMLElement {
 
   static get observedAttributes(): string[] {
-    return [ 'read-only' ];
+    return [ 'read-only', 'no-properties', 'toolbox-accordeon' ];
   }
 
   private _editor: UrbanArchimateEditor | null = null;
-  private _root: HTMLElement | null = null;
+  private _root: HTMLElement;
   private _delegates: Delegates = {};
   private _lastInput: string | HydratedModel | null = null;
 
-  connectedCallback(): void {
-    if (this.shadowRoot) {
-      return;
-    }
+  constructor() {
+    super();
 
+    // the shadow DOM exists from the start: an element that was never
+    // attached can still load a model and export it (export standard)
     const shadow = this.attachShadow({ mode: 'open' });
 
     const style = document.createElement('style');
-    style.textContent = [ diagramCss, uiCss, COMPONENT_CSS ].join('\n');
+    style.textContent = COMPONENT_STYLES;
     shadow.appendChild(style);
 
     this._root = document.createElement('div');
     this._root.className = 'ua-racine';
     shadow.appendChild(this._root);
+  }
 
+  connectedCallback(): void {
+    if (this._editor) {
+      return;
+    }
+
+    // first attachment, or back in the page after a removal: the
+    // editor is (re)created and the last model loaded into it
     this._createEditor();
+
+    if (this._lastInput) {
+      this._editor!.load(this._lastInput).catch((error) =>
+        this._dispatch('error', { message: String(error.message || error) }));
+    }
   }
 
   disconnectedCallback(): void {
@@ -83,7 +83,9 @@ export class UrbanArchimateElement extends HTMLElement {
   }
 
   attributeChangedCallback(name: string): void {
-    if (name === 'read-only' && this.shadowRoot && this._editor) {
+    if ((name === 'read-only' || name === 'no-properties' ||
+        name === 'toolbox-accordeon') &&
+        this.shadowRoot && this._editor) {
       // the mode changes the editing surface: rebuild the editor
       this._createEditor();
 
@@ -94,7 +96,7 @@ export class UrbanArchimateElement extends HTMLElement {
     }
   }
 
-  /** The host delegates (toolbox, drop, allowedRelations). */
+  /** The host delegates (toolbox, drop, allowedRelations, connect, search, paste). */
   get delegates(): Delegates {
     return this._delegates;
   }
@@ -104,6 +106,40 @@ export class UrbanArchimateElement extends HTMLElement {
 
     if (this._editor) {
       this._editor.delegates = this._delegates;
+    }
+  }
+
+  /**
+   * `no-properties`: the built-in property panel stays hidden — the
+   * host plugs its own grid on the `selection` event. The panel only
+   * shows up while a new relation is being filled.
+   */
+  get noProperties(): boolean {
+    return this.hasAttribute('no-properties');
+  }
+
+  set noProperties(value: boolean) {
+    if (value) {
+      this.setAttribute('no-properties', '');
+    } else {
+      this.removeAttribute('no-properties');
+    }
+  }
+
+  /**
+   * `toolbox-accordeon`: every toolbox group starts collapsed and at
+   * most one is open at a time. Absent, groups are independent and
+   * start open.
+   */
+  get toolboxAccordeon(): boolean {
+    return this.hasAttribute('toolbox-accordeon');
+  }
+
+  set toolboxAccordeon(value: boolean) {
+    if (value) {
+      this.setAttribute('toolbox-accordeon', '');
+    } else {
+      this.removeAttribute('toolbox-accordeon');
     }
   }
 
@@ -124,15 +160,28 @@ export class UrbanArchimateElement extends HTMLElement {
     return this._editor;
   }
 
-  /** Loads a hydrated model (YAML text or object). */
+  /**
+   * Loads a hydrated model (YAML text or object). On an element not
+   * in the page, the model is checked and kept: it is drawn when the
+   * element is attached, and it can be exported meanwhile.
+   */
   async loadModel(input: string | HydratedModel): Promise<{ warnings: unknown[] }> {
     if (!this._editor) {
-      throw new Error('composant non attaché au document');
+      const { model, warnings } = loadHydratedModel(input);
+
+      // the rules must apply too: same refusals as an attached load
+      applyRules(model);
+
+      this._lastInput = input;
+
+      return { warnings };
     }
+
+    const result = await this._editor.load(input);
 
     this._lastInput = input;
 
-    return this._editor.load(input);
+    return result;
   }
 
   /** The model without data, the graphics file, the new relations. */
@@ -144,6 +193,28 @@ export class UrbanArchimateElement extends HTMLElement {
     return this._editor.save();
   }
 
+  /**
+   * Replaces the data of a loaded object (same key) and refreshes the
+   * drawing at once — no reload, no `changed` event, `save()`
+   * unchanged. See the contract for the refusals.
+   */
+  updateObject(objet: CartographyObject): void {
+    if (!this._editor) {
+      throw new Error('composant non attaché au document');
+    }
+
+    this._editor.updateObject(objet);
+  }
+
+  /** Asks the host again for the toolbox, immediately. */
+  async refreshToolbox(): Promise<void> {
+    if (!this._editor) {
+      throw new Error('composant non attaché au document');
+    }
+
+    return this._editor.refreshToolbox();
+  }
+
   /** Open Group exchange format (XSD 3.1) of the model. */
   exportExchange(): string {
     if (!this._editor) {
@@ -151,6 +222,109 @@ export class UrbanArchimateElement extends HTMLElement {
     }
 
     return this._editor.exportExchange();
+  }
+
+  /**
+   * Centers the diagram on the screen at a readable zoom (see
+   * `UrbanArchimateEditor.fit`). Returns the zoom applied, or null
+   * when nothing was framed (no model, element not in the page, or
+   * hidden — then it applies as soon as the element is shown).
+   */
+  fit(options?: FitOptions): number | null {
+    return this._editor ? this._editor.fit(options) : null;
+  }
+
+  /**
+   * Searches the objects placed in the views of the model by their
+   * label, or as the `search` delegate decides (see
+   * `UrbanArchimateEditor.search`): resolves to their key and label.
+   * Empty list, without calling the delegate, when no model is loaded
+   * or the element was never put in the page.
+   */
+  async search(texte: string): Promise<ObjectMatch[]> {
+    if (typeof texte !== 'string') {
+      throw new TypeError('search : le texte cherché doit être une chaîne');
+    }
+
+    return this._editor ? this._editor.search(texte) : [];
+  }
+
+  /**
+   * Selects every object of the displayed view, like Ctrl + A (see
+   * `UrbanArchimateEditor.selectAll`). Returns how many objects are
+   * selected: 0 when the view is empty, no model is loaded or the
+   * element was never put in the page.
+   */
+  selectAll(): number {
+    return this._editor ? this._editor.selectAll() : 0;
+  }
+
+  /**
+   * Keeps the selection of the displayed view for a paste, like
+   * Ctrl + C (see `UrbanArchimateEditor.copy`); the copy is kept at
+   * page level: it survives a view change, the element being
+   * recreated, and another model being loaded. Returns how many
+   * objects were copied: 0 when nothing is selected, no model is
+   * loaded or the element was never put in the page.
+   */
+  copy(): number {
+    return this._editor ? this._editor.copy() : 0;
+  }
+
+  /**
+   * Whether `paste()` would paste: something was copied on the page,
+   * a model is loaded and the element is not read-only (to grey out a
+   * paste button of the host).
+   */
+  canPaste(): boolean {
+    return this._editor ? this._editor.canPaste() : false;
+  }
+
+  /**
+   * Pastes what was copied into the displayed view, like Ctrl + V
+   * (see `UrbanArchimateEditor.paste`): the same objects, never
+   * duplicates. `position`: top-left corner of the group, in drawing
+   * coordinates. Resolves to the report (also the `paste` event), or
+   * to null when nothing is pasted.
+   */
+  async paste(position?: { x: number, y: number }): Promise<PasteReport | null> {
+    return this._editor ? this._editor.paste(position) : null;
+  }
+
+  /**
+   * Selects the object of the given key on the diagram (see
+   * `UrbanArchimateEditor.select`). Resolves to false, changing
+   * nothing, when no view places it, no model is loaded or the element
+   * is not in the page.
+   */
+  async select(cle: ObjectKey): Promise<boolean> {
+    if (typeof cle !== 'string') {
+      throw new TypeError('select : la clé de l\'objet doit être une chaîne');
+    }
+
+    return this._editor ? this._editor.select(cle) : false;
+  }
+
+  /**
+   * What the component can export (urban-* export standard): static,
+   * available before any load and on an element never attached.
+   */
+  getExportCapabilities(): Promise<ExportCapabilities> {
+    return UrbanArchimateEditor.getExportCapabilities();
+  }
+
+  /**
+   * Produces an export of the loaded model (urban-* export standard).
+   * Works whether the element is visible, hidden, off screen or was
+   * never put in the page, for any view, without changing the view
+   * shown and without any event.
+   */
+  exportDiagram(request: ExportRequest): Promise<ExportResult> {
+    if (this._editor) {
+      return this._editor.exportDiagram(request);
+    }
+
+    return UrbanArchimateEditor.exportModel(this._lastInput, request, this);
   }
 
   async setCurrentVue(vueId: string): Promise<void> {
@@ -174,13 +348,17 @@ export class UrbanArchimateElement extends HTMLElement {
     this._editor = new UrbanArchimateEditor({
       container,
       delegates: this._delegates,
-      readOnly: this.readOnly
+      readOnly: this.readOnly,
+      propertyPanel: !this.noProperties,
+      toolboxAccordeon: this.toolboxAccordeon
     });
 
     this._editor.on('changed', (detail) => this._dispatch('changed', detail));
     this._editor.on('selection', (detail) => this._dispatch('selection', detail));
     this._editor.on('vue.changed', (detail) => this._dispatch('vue-changed', detail));
     this._editor.on('import.done', (detail) => this._dispatch('import-done', detail));
+    this._editor.on('copy', (detail) => this._dispatch('copy', detail));
+    this._editor.on('paste', (detail) => this._dispatch('paste', detail));
   }
 
   private _dispatch(type: string, detail: unknown): void {

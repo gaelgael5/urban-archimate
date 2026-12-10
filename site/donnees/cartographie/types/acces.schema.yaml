@@ -1,2 +1,9 @@
 title: Accès
 x-archimate: Access
+x-etiquettes:
+  - valeur: $.nom
+    fond: '#fde68a'
+    marge_basse: 6
+  - valeur: $.proprietes.acces
+    couleur: '#b3540f'
+    marge_haute: 4

@@ -96,6 +96,13 @@
 /* One focus ring for the whole component, visible on keyboard only. */
 .ua-editeur :focus-visible {
   outline: 2px solid var(--ua-focus);
+}
+
+/* The drawing surface is focused by script on mouse interactions and
+   the browser counts that focus-visible: no ring when the focus came
+   from the pointer (the editor tracks the modality), ring on Tab. */
+.ua-canvas-focus-souris svg:focus-visible {
+  outline: none;
   outline-offset: 2px;
 }
 
@@ -116,6 +123,42 @@
   letter-spacing: 0.06em;
   color: var(--ua-texte-secondaire);
   margin: 0 0 6px;
+}
+
+/* The group header is a button: a click folds or unfolds the group. */
+.ua-toolbox-groupe-titre {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  width: 100%;
+  padding: 0;
+  border: none;
+  background: none;
+  text-align: left;
+  cursor: pointer;
+}
+
+.ua-toolbox-groupe-titre:hover:not(:disabled) {
+  color: var(--ua-texte);
+}
+
+.ua-toolbox-groupe-titre:disabled {
+  cursor: default;
+  opacity: 0.6;
+}
+
+.ua-toolbox-chevron {
+  flex: 0 0 auto;
+  width: 0.9em;
+}
+
+.ua-toolbox-compte {
+  margin-left: auto;
+  font-weight: 400;
+}
+
+.ua-toolbox-groupe-replie .ua-outil {
+  display: none;
 }
 
 .ua-toolbox-recherche,
@@ -140,6 +183,7 @@
 
 /* The paper of a plan: the dotted grid lives on the canvas only. */
 .ua-canvas {
+  position: relative;
   background-color: var(--ua-fond);
   background-image: radial-gradient(circle, var(--ua-trame-point) 1px, transparent 1.3px);
   background-size: 22px 22px;
@@ -195,6 +239,7 @@
 /* --- toolbox -------------------------------------------------------- */
 
 .ua-toolbox {
+  position: relative;
   width: 232px;
   height: 100%;
   overflow-y: auto;
@@ -205,6 +250,306 @@
   display: flex;
   flex-direction: column;
   gap: 12px;
+}
+
+.ua-toolbox-entete {
+  display: flex;
+  justify-content: flex-end;
+  flex: 0 0 auto;
+}
+
+.ua-toolbox-replier {
+  width: 24px;
+  height: 24px;
+  padding: 0;
+  border: 1px solid var(--ua-bordure-forte);
+  border-radius: var(--ua-rayon-sm);
+  background: none;
+  color: var(--ua-texte-secondaire);
+  font: inherit;
+  line-height: 1;
+  cursor: pointer;
+}
+
+.ua-toolbox-replier:hover {
+  background: var(--ua-fond);
+  color: var(--ua-texte);
+}
+
+/* Collapsed: the panel goes away entirely; a floating icon at the
+   top left of the drawing (below) brings it back. */
+.ua-toolbox-repliee {
+  display: none;
+}
+
+.ua-toolbox-rouvrir {
+  position: absolute;
+  top: 10px;
+  left: 10px;
+  z-index: 10;
+  display: none;
+  width: 30px;
+  height: 30px;
+  padding: 5px;
+  align-items: center;
+  justify-content: center;
+  border: 1px solid var(--ua-bordure-forte);
+  border-radius: var(--ua-rayon-sm);
+  background: var(--ua-fond-panneau);
+  color: var(--ua-texte-secondaire);
+  cursor: pointer;
+}
+
+.ua-toolbox-rouvrir:hover {
+  background: var(--ua-fond);
+  color: var(--ua-texte);
+}
+
+.ua-toolbox-rouvrir-visible {
+  display: inline-flex;
+}
+
+.ua-toolbox-rouvrir svg {
+  width: 100%;
+  height: 100%;
+  fill: none;
+  stroke: currentColor;
+}
+
+/* The property panel collapses the same way, from the right side. */
+.ua-grille-repliee {
+  display: none;
+}
+
+.ua-grille-entete {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.ua-grille-replier {
+  width: 24px;
+  height: 24px;
+  padding: 0;
+  flex: 0 0 auto;
+  border: 1px solid var(--ua-bordure-forte);
+  border-radius: var(--ua-rayon-sm);
+  background: none;
+  color: var(--ua-texte-secondaire);
+  font: inherit;
+  line-height: 1;
+  cursor: pointer;
+}
+
+.ua-grille-replier:hover {
+  background: var(--ua-fond);
+  color: var(--ua-texte);
+}
+
+.ua-grille-rouvrir {
+  position: absolute;
+  top: 10px;
+  right: 10px;
+  z-index: 10;
+  display: none;
+  width: 30px;
+  height: 30px;
+  padding: 5px;
+  align-items: center;
+  justify-content: center;
+  border: 1px solid var(--ua-bordure-forte);
+  border-radius: var(--ua-rayon-sm);
+  background: var(--ua-fond-panneau);
+  color: var(--ua-texte-secondaire);
+  cursor: pointer;
+}
+
+.ua-grille-rouvrir:hover {
+  background: var(--ua-fond);
+  color: var(--ua-texte);
+}
+
+.ua-grille-rouvrir-visible {
+  display: inline-flex;
+}
+
+.ua-grille-rouvrir svg {
+  width: 100%;
+  height: 100%;
+  fill: none;
+  stroke: currentColor;
+}
+
+/* --- resizable side panels ------------------------------------------- */
+
+/* A flex separator between a panel and the drawing. */
+.ua-poignee {
+  flex: 0 0 6px;
+  cursor: col-resize;
+  touch-action: none;
+}
+
+.ua-poignee:hover {
+  background: var(--ua-accent-fond);
+}
+
+/* the handle goes away with its collapsed panel */
+.ua-toolbox-repliee + .ua-poignee,
+.ua-poignee:has(+ .ua-grille-repliee) {
+  display: none;
+}
+
+/* --- context menu of the drawing ------------------------------------ */
+
+/* Floats over everything, at the place of the right click (the editor
+   keeps it inside the window). */
+.ua-context-menu {
+  position: fixed;
+  z-index: 1000;
+  display: flex;
+  flex-direction: column;
+  min-width: 200px;
+  padding: 4px;
+  border: 1px solid var(--ua-bordure-forte);
+  border-radius: var(--ua-rayon-sm);
+  background: var(--ua-fond-panneau);
+  box-shadow: var(--ua-ombre);
+  font-family: var(--ua-police);
+  font-size: 0.85rem;
+}
+
+.ua-context-menu-entry {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 24px;
+  padding: 6px 8px;
+  border: none;
+  border-radius: var(--ua-rayon-sm);
+  background: none;
+  color: var(--ua-texte);
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+.ua-context-menu-entry:hover:not(:disabled),
+.ua-context-menu-entry:focus-visible {
+  background: var(--ua-accent-fond);
+  color: var(--ua-accent-fond-texte);
+}
+
+.ua-context-menu-entry:disabled {
+  color: var(--ua-texte-secondaire);
+  cursor: default;
+  opacity: 0.6;
+}
+
+.ua-context-menu-shortcut {
+  font-family: var(--ua-police-mono);
+  font-size: 0.75rem;
+  color: var(--ua-texte-secondaire);
+}
+
+/* --- message over the drawing (paste report) ------------------------- */
+
+.ua-notice {
+  position: absolute;
+  bottom: 14px;
+  left: 14px;
+  z-index: 20;
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  max-width: min(480px, calc(100% - 28px));
+  padding: 8px 8px 8px 12px;
+  border: 1px solid var(--ua-bordure-forte);
+  border-radius: var(--ua-rayon-sm);
+  background: var(--ua-fond-panneau);
+  box-shadow: var(--ua-ombre);
+  color: var(--ua-texte);
+  font-family: var(--ua-police);
+  font-size: 0.85rem;
+}
+
+.ua-notice-error {
+  border-color: var(--ua-erreur);
+  background: var(--ua-erreur-fond);
+  color: var(--ua-erreur);
+}
+
+.ua-notice-lines {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.ua-notice-line + .ua-notice-line {
+  margin-top: 2px;
+  color: var(--ua-texte-secondaire);
+}
+
+.ua-notice-error .ua-notice-line + .ua-notice-line {
+  color: inherit;
+}
+
+.ua-notice-close {
+  flex: 0 0 auto;
+  padding: 0 4px;
+  border: none;
+  border-radius: var(--ua-rayon-sm);
+  background: none;
+  color: var(--ua-texte-secondaire);
+  font: inherit;
+  font-size: 1rem;
+  line-height: 1.2;
+  cursor: pointer;
+}
+
+.ua-notice-close:hover,
+.ua-notice-close:focus-visible {
+  background: var(--ua-fond-discret);
+  color: var(--ua-texte);
+}
+
+/* --- zoom controls --------------------------------------------------- */
+
+.ua-zoom {
+  position: absolute;
+  bottom: 14px;
+  right: 14px;
+  z-index: 10;
+  display: flex;
+  gap: 4px;
+  padding: 4px;
+  border: 1px solid var(--ua-bordure-forte);
+  border-radius: var(--ua-rayon-sm);
+  background: var(--ua-fond-panneau);
+}
+
+.ua-zoom-bouton {
+  min-width: 26px;
+  height: 26px;
+  padding: 0 6px;
+  border: none;
+  border-radius: var(--ua-rayon-sm);
+  background: none;
+  color: var(--ua-texte-secondaire);
+  font: inherit;
+  font-size: 0.85rem;
+  line-height: 1;
+  cursor: pointer;
+}
+
+.ua-zoom-bouton:hover {
+  background: var(--ua-fond);
+  color: var(--ua-texte);
+}
+
+.ua-zoom-niveau {
+  min-width: 52px;
+  font-variant-numeric: tabular-nums;
 }
 
 .ua-toolbox-recherche {
@@ -232,6 +577,9 @@
   font-size: 0.875rem;
   text-align: left;
   cursor: pointer;
+
+  /* a horizontal pointer drag starts a tool drag; vertical stays scroll */
+  touch-action: pan-y;
 }
 
 .ua-outil:hover {
@@ -245,6 +593,25 @@
   color: var(--ua-accent-fond-texte);
   border-color: var(--ua-accent);
   font-weight: 600;
+}
+
+/* The dragged tool: dimmed at its place, a ghost follows the pointer. */
+.ua-outil-glisse {
+  opacity: 0.55;
+  cursor: grabbing;
+}
+
+.ua-outil-fantome {
+  position: fixed;
+  z-index: 10;
+  padding: 3px 10px;
+  border: 1px solid var(--ua-accent);
+  border-radius: var(--ua-rayon-sm);
+  background: var(--ua-accent-fond);
+  color: var(--ua-accent-fond-texte);
+  font-size: 0.8rem;
+  white-space: nowrap;
+  pointer-events: none;
 }
 
 .ua-outil-icone {
@@ -283,6 +650,7 @@
 /* --- property grid -------------------------------------------------- */
 
 .ua-grille {
+  position: relative;
   width: 272px;
   height: 100%;
   overflow-y: auto;

@@ -8,9 +8,13 @@
 export * from './contract/types.ts';
 
 export { UrbanArchimateEditor } from './editor/UrbanArchimateEditor.ts';
-export type { EditorOptions } from './editor/UrbanArchimateEditor.ts';
+export type { EditorOptions, FitOptions } from './editor/UrbanArchimateEditor.ts';
 
 export { exportExchange } from './exchange/export.ts';
+
+export * from './export/types.ts';
+export { ExportError } from './export/errors.ts';
+export { exportCapabilities } from './export/capabilities.ts';
 export { loadHydratedModel } from './model/load.ts';
 export { validateHydratedModel } from './model/validate.ts';
 export { ModelValidationError } from './model/errors.ts';

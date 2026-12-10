@@ -2,8 +2,8 @@
  * The DEMONSTRATION HOST: what Ossie-studio will be for the
  * component, played here by a static page. It owns the files
  * (objects, types, rules, models, graphics), hydrates a model,
- * provides the toolbox and answers the drop and allowedRelations
- * delegates. The component itself never touches these files.
+ * provides the toolbox and answers the drop, allowedRelations and
+ * paste delegates. The component itself never touches these files.
  */
 
 import { load as parseYaml } from 'js-yaml';
@@ -15,6 +15,9 @@ import type {
   DropResult,
   HydratedModel,
   Model,
+  PasteResult,
+  RuleBlock,
+  ToolboxContext,
   ToolGroup,
   TypeSchema
 } from '../src/contract/types.ts';
@@ -107,6 +110,15 @@ const LAYER_OF: Record<string, string> = {
 };
 
 function iconeOf(objet: CartographyObject): string {
+  if (objet.type === 'jonction') {
+    // « et » plein, « ou » creux, comme dans le diagramme
+    const creux = objet.proprietes?.jonction === 'Or';
+
+    return '<svg viewBox="0 0 16 16" xmlns="http://www.w3.org/2000/svg">' +
+      '<circle cx="8" cy="8" r="4.5" style="fill: var(--ua-notation-' +
+      `${ creux ? 'element' : 'trait' }); stroke: var(--ua-notation-trait)"/></svg>`;
+  }
+
   const couche = LAYER_OF[ objet.type ] || 'autre';
 
   // le bloc blanc et sa bande de couche, comme dans le diagramme
@@ -122,6 +134,8 @@ const GROUPES: { id: string, libelle: string, types: string[] }[] = [
       'service-metier', 'document-metier' ] },
   { id: 'application', libelle: 'Objets — Application & technologie',
     types: [ 'application', 'service-applicatif', 'donnees', 'serveur' ] },
+  { id: 'jonctions', libelle: 'Jonctions',
+    types: [ 'jonction' ] },
   { id: 'relations', libelle: 'Relations existantes',
     types: [ 'acces', 'declenchement', 'affectation', 'realisation',
       'service', 'flux' ] }
@@ -176,6 +190,10 @@ const RELATIONS_PERMISES: { de: string[], vers: string[], types: string[] }[] = 
   { de: [ 'application' ], vers: [ 'donnees' ], types: [ 'acces' ] },
   { de: [ 'evenement-metier', 'processus-de-vente' ],
     vers: [ 'processus-de-vente' ], types: [ 'declenchement' ] },
+  { de: [ 'evenement-metier', 'processus-de-vente', 'jonction' ],
+    vers: [ 'jonction' ], types: [ 'declenchement' ] },
+  { de: [ 'jonction' ], vers: [ 'processus-de-vente', 'evenement-metier' ],
+    types: [ 'declenchement' ] },
   { de: [ 'client', 'vendeur', 'serveur' ],
     vers: [ 'processus-de-vente', 'application' ], types: [ 'affectation' ] },
   { de: [ 'processus-de-vente' ], vers: [ 'service-metier' ], types: [ 'realisation' ] },
@@ -218,11 +236,63 @@ export function allowedRelations(
   });
 }
 
+// --- paste delegate ---------------------------------------------------
+
+/**
+ * Types each viewpoint of the demo refuses (the host's own rule): the
+ * business process view takes no technology. A view without viewpoint
+ * takes everything.
+ */
+const REFUSES_PAR_POINT_DE_VUE: Record<string, string[]> = {
+  'business-process-cooperation': [ 'serveur' ]
+};
+
+/**
+ * The host decides what a paste places: the objects still in its space,
+ * with their current data, unless the viewpoint of the view refuses
+ * their type.
+ */
+export function paste(keys: string[], context: ToolboxContext): PasteResult {
+  const objects = allObjects();
+  const refuses = REFUSES_PAR_POINT_DE_VUE[ context.pointDeVue || '' ] || [];
+
+  const regles = read<{ elements?: RuleBlock[], relationships?: RuleBlock[] }>(
+    'cartographie/regles/standard.rules.yaml');
+
+  const result: Required<PasteResult> = {
+    objects: [],
+    schemas: [],
+    rules: { elements: regles.elements, relationships: regles.relationships },
+    refused: []
+  };
+
+  for (const key of keys) {
+    const objet = objects.get(key);
+
+    if (!objet) {
+      result.refused.push({ key, reason: 'objet supprimé depuis la copie' });
+    } else if (refuses.includes(objet.data.type)) {
+      result.refused.push({ key, reason: 'type interdit par le point de vue de la vue' });
+    } else {
+      result.objects.push(objet);
+
+      const chemin = typePathOf(objet.data.type);
+
+      if (!result.schemas.some((schema) => schema.chemin === chemin)) {
+        result.schemas.push({ chemin, data: read<TypeSchema>(chemin) });
+      }
+    }
+  }
+
+  return result;
+}
+
 /** The delegates handed to the component. */
 export function delegates(): Delegates {
   return {
     toolbox: () => toolbox(),
     drop: (cle) => drop(cle),
-    allowedRelations: (s, c) => allowedRelations(s, c)
+    allowedRelations: (s, c) => allowedRelations(s, c),
+    paste: (keys, context) => paste(keys, context)
   };
 }

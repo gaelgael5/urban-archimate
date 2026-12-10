@@ -1,6 +1,6 @@
 {
   "name": "urban-archimate",
-  "version": "0.1.0",
+  "version": "0.8.0",
   "description": "ArchiMate diagram editor web component built on diagram-js. Based on archimate-js by Vincent Boulet (MIT).",
   "type": "module",
   "main": "index.js",
@@ -20,7 +20,9 @@
     "index.js",
     "assets",
     "dist",
-    "lib"
+    "lib",
+    "NOTICE",
+    "THIRD-PARTY-LICENSES.txt"
   ],
   "sideEffects": [
     "*.css",
@@ -31,7 +33,7 @@
     "lint": "eslint .",
     "test": "vitest run",
     "test:watch": "vitest",
-    "build": "vite build",
+    "build": "vite build && node scripts/third-party-licenses.mjs && vite-node scripts/export-capabilities.mjs",
     "all": "npm run lint && npm run typecheck && npm test && npm run build",
     "typecheck": "tsc --noEmit",
     "build:python": "node scripts/build-python-package.mjs",
@@ -62,6 +64,8 @@
     "@vitest/browser-playwright": "^5.1.2",
     "eslint": "^10.15.0",
     "globals": "^16.0.0",
+    "mermaid": "11.17.2",
+    "mermaid10": "npm:mermaid@10.9.8",
     "playwright": "^1.65.1",
     "react": "^19.3.1",
     "react-dom": "^19.3.1",

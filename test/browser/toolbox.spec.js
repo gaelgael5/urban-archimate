@@ -1,5 +1,8 @@
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 
+// la feuille du composant, pour tester les états pilotés par le CSS
+import '../../assets/urban-archimate-ui.css';
+
 import { UrbanArchimateEditor } from '../../src/editor/UrbanArchimateEditor.ts';
 
 import exampleYaml from '../../examples/boutique/modele-hydrate.yaml?raw';
@@ -119,10 +122,10 @@ describe('boîte à outils fournie par l\'hôte', () => {
 
   it('affiche les groupes et outils de l\'hôte avec libellé et icône ; la recherche filtre (critère 1)', () => {
     // le délégué a reçu le point de vue de la vue courante
-    expect(toolboxDelegate).toHaveBeenCalledWith({
+    expect(toolboxDelegate).toHaveBeenCalledWith(expect.objectContaining({
       pointDeVue: 'application-cooperation',
       vueId: 'VUE-COOPERATION'
-    });
+    }));
 
     const groupes = container.querySelectorAll('.ua-toolbox-groupe');
     // 3 groupes de l'hôte + le groupe « Vue » du composant
@@ -170,6 +173,240 @@ describe('boîte à outils fournie par l\'hôte', () => {
     expect(modele.documents).toContain(
       'cartographie/objets/document-metier/obj-facture.yaml');
     expect(modele.vues[0].noeuds.some((n) => n.element === 'OBJ-FACTURE')).toBe(true);
+  });
+
+  it('masquer la boîte à outils la fait disparaître ; l\'icône sur le dessin la ramène', () => {
+    const toolbox = container.querySelector('.ua-toolbox');
+    const rouvrir = container.querySelector('.ua-canvas .ua-toolbox-rouvrir');
+
+    // dépliée : panneau visible, icône de réouverture cachée
+    expect(getComputedStyle(toolbox).display).not.toBe('none');
+    expect(getComputedStyle(rouvrir).display).toBe('none');
+
+    toolbox.querySelector('.ua-toolbox-replier').click();
+
+    // repliée : plus de panneau du tout, l'icône flotte sur le dessin
+    expect(getComputedStyle(toolbox).display).toBe('none');
+    expect(getComputedStyle(rouvrir).display).not.toBe('none');
+
+    rouvrir.click();
+
+    expect(getComputedStyle(toolbox).display).not.toBe('none');
+    expect(getComputedStyle(rouvrir).display).toBe('none');
+  });
+
+  it('la boîte est redemandée quand les éléments posés changent, avec leurs clés', async () => {
+    // le chargement a déjà appelé le délégué, avec les clés posées
+    const premierContexte = toolboxDelegate.mock.calls.at(-1)[ 0 ];
+    expect(premierContexte.vueId).toBe('VUE-COOPERATION');
+    expect(premierContexte.elementsVue).toContain('APP-BOUTIQUE');
+    expect(premierContexte.elements).toContain('APP-BOUTIQUE');
+    expect(premierContexte.elements).not.toContain('OBJ-FACTURE');
+
+    const appelsAvant = toolboxDelegate.mock.calls.length;
+
+    // poser un objet : la boîte est redemandée, sa clé dans le contexte
+    container.querySelector('.ua-outil[data-cle="OBJ-FACTURE"]').click();
+    await clickCanvas(container);
+    await new Promise((resolve) => setTimeout(resolve, 400));
+
+    expect(toolboxDelegate.mock.calls.length).toBe(appelsAvant + 1);
+    const apresPose = toolboxDelegate.mock.calls.at(-1)[ 0 ];
+    expect(apresPose.elements).toContain('OBJ-FACTURE');
+    expect(apresPose.elementsVue).toContain('OBJ-FACTURE');
+
+    // annuler la pose : redemandée sans la clé
+    editor.getDiagram().get('commandStack').undo();
+    await new Promise((resolve) => setTimeout(resolve, 400));
+
+    const apresUndo = toolboxDelegate.mock.calls.at(-1)[ 0 ];
+    expect(apresUndo.elements).not.toContain('OBJ-FACTURE');
+
+    // un déplacement ne change pas l'ensemble : pas d'appel de plus
+    const appels = toolboxDelegate.mock.calls.length;
+    const registry = editor.getDiagram().get('elementRegistry');
+    editor.getDiagram().get('modeling').moveShape(
+      registry.get('n-VUE-COOPERATION-N1'), { x: 12, y: 8 });
+    await new Promise((resolve) => setTimeout(resolve, 400));
+    expect(toolboxDelegate.mock.calls.length).toBe(appels);
+
+    // refreshToolbox force un appel immédiat
+    await editor.refreshToolbox();
+    expect(toolboxDelegate.mock.calls.length).toBe(appels + 1);
+  });
+
+  it('chaque groupe d\'outils se replie et se déplie par son en-tête, état conservé', async () => {
+    const groupe = (id) => [ ...container.querySelectorAll('.ua-toolbox-groupe') ]
+      .find((section) => section.querySelector('.ua-toolbox-groupe-titre')
+        .textContent.includes(id));
+
+    const application = groupe('Objets — Application');
+    const entete = application.querySelector('.ua-toolbox-groupe-titre');
+    const outil = application.querySelector('.ua-outil');
+
+    // déplié au chargement, avec le nombre d'outils
+    expect(entete.getAttribute('aria-expanded')).toBe('true');
+    expect(entete.querySelector('.ua-toolbox-compte').textContent).toBe('4');
+    expect(getComputedStyle(outil).display).not.toBe('none');
+
+    // replier : ses outils disparaissent, les autres groupes restent
+    entete.click();
+    expect(entete.getAttribute('aria-expanded')).toBe('false');
+    expect(getComputedStyle(outil).display).toBe('none');
+    expect(getComputedStyle(
+      groupe('Objets — Métier').querySelector('.ua-outil')).display)
+      .not.toBe('none');
+
+    // un filtre montre les outils correspondants même repliés
+    const recherche = container.querySelector('.ua-toolbox-recherche');
+    recherche.value = 'paiement';
+    recherche.dispatchEvent(new Event('input'));
+
+    const sousFiltre = groupe('Objets — Application');
+    expect(getComputedStyle(sousFiltre.querySelector('.ua-outil')).display)
+      .not.toBe('none');
+
+    // en l'effaçant, le groupe retrouve son état replié
+    recherche.value = '';
+    recherche.dispatchEvent(new Event('input'));
+    expect(getComputedStyle(
+      groupe('Objets — Application').querySelector('.ua-outil')).display)
+      .toBe('none');
+
+    // un changement de vue renvoie les mêmes groupes : état conservé
+    await editor.addVue('Essai', 'layered');
+    const apres = groupe('Objets — Application');
+    expect(apres.querySelector('.ua-toolbox-groupe-titre')
+      .getAttribute('aria-expanded')).toBe('false');
+  });
+
+  it('mode accordéon : tous repliés au chargement, un seul ouvert à la fois', async () => {
+    const { groupes, objets } = buildToolbox();
+    const delegue = vi.fn(async () => groupes);
+    const drop = vi.fn(async (cle) => objets[ cle ]);
+
+    const container2 = createContainer();
+    const editor2 = new UrbanArchimateEditor({
+      container: container2,
+      delegates: { toolbox: delegue, drop },
+      toolboxAccordeon: true
+    });
+
+    try {
+      await editor2.load(exampleYaml);
+
+      const entetes = () => [ ...container2.querySelectorAll(
+        '.ua-toolbox-groupe-titre') ];
+      const ouverts = () => entetes().filter(
+        (entete) => entete.getAttribute('aria-expanded') === 'true');
+      const entete = (nom) => entetes().find(
+        (element) => element.textContent.includes(nom));
+
+      // au chargement, tout est replié
+      expect(ouverts()).toEqual([]);
+
+      // ouvrir « Application » puis « Métier » : un seul ouvert
+      entete('Objets — Application').click();
+      expect(ouverts().length).toBe(1);
+      expect(ouverts()[ 0 ].textContent).toContain('Objets — Application');
+
+      entete('Objets — Métier').click();
+      expect(ouverts().length).toBe(1);
+      expect(ouverts()[ 0 ].textContent).toContain('Objets — Métier');
+
+      // replier le groupe ouvert : tout replié
+      entete('Objets — Métier').click();
+      expect(ouverts()).toEqual([]);
+
+      // le groupe ouvert survit à un rafraîchissement des groupes
+      entete('Objets — Application').click();
+      await editor2.refreshToolbox();
+      expect(ouverts().length).toBe(1);
+      expect(ouverts()[ 0 ].textContent).toContain('Objets — Application');
+
+      // le groupe ouvert disparaît des groupes : tout replié
+      delegue.mockImplementation(async () => groupes.filter(
+        (groupe) => groupe.id !== 'objets-application'));
+      await editor2.refreshToolbox();
+      expect(ouverts()).toEqual([]);
+
+      // le filtre montre les correspondances malgré l'accordéon,
+      // l'effacer rend l'état replié
+      const recherche = container2.querySelector('.ua-toolbox-recherche');
+      recherche.value = 'facture';
+      recherche.dispatchEvent(new Event('input'));
+      expect(container2.querySelectorAll('.ua-outil').length)
+        .toBeGreaterThan(0);
+      expect(getComputedStyle(
+        container2.querySelector('.ua-outil')).display).not.toBe('none');
+
+      recherche.value = '';
+      recherche.dispatchEvent(new Event('input'));
+      expect(ouverts()).toEqual([]);
+    } finally {
+      editor2.destroy();
+      container2.remove();
+    }
+  });
+
+  it('la boîte à outils se redimensionne par sa poignée', () => {
+    const toolbox = container.querySelector('.ua-toolbox');
+    const poignee = toolbox.nextElementSibling;
+    expect(poignee.classList.contains('ua-poignee')).toBe(true);
+
+    const avant = toolbox.getBoundingClientRect().width;
+
+    poignee.dispatchEvent(new PointerEvent('pointerdown', {
+      bubbles: true, button: 0, pointerId: 1, clientX: 300, clientY: 300
+    }));
+    window.dispatchEvent(new PointerEvent('pointermove', {
+      bubbles: true, pointerId: 1, clientX: 380, clientY: 300
+    }));
+    window.dispatchEvent(new PointerEvent('pointerup', {
+      bubbles: true, pointerId: 1, clientX: 380, clientY: 300
+    }));
+
+    expect(toolbox.getBoundingClientRect().width).toBeCloseTo(avant + 80, 0);
+  });
+
+  it('glisser-déposer un outil sur le dessin le pose à l\'endroit du dépôt', async () => {
+    const bouton = container.querySelector('.ua-outil[data-cle="OBJ-FACTURE"]');
+    const canvasHost = container.querySelector('.ua-canvas');
+    const rect = canvasHost.getBoundingClientRect();
+    const depot = { x: rect.left + 500, y: rect.top + 320 };
+
+    const debut = bouton.getBoundingClientRect();
+    bouton.dispatchEvent(new PointerEvent('pointerdown', {
+      bubbles: true, button: 0, pointerId: 1,
+      clientX: debut.left + 10, clientY: debut.top + 10
+    }));
+
+    // un premier mouvement franchit le seuil, un second suit le curseur
+    for (const point of [
+      { x: debut.left + 60, y: debut.top + 20 }, depot ]) {
+      window.dispatchEvent(new PointerEvent('pointermove', {
+        bubbles: true, pointerId: 1, clientX: point.x, clientY: point.y
+      }));
+    }
+
+    // le fantôme accompagne le geste
+    expect(container.querySelector('.ua-outil-fantome')).toBeTruthy();
+
+    window.dispatchEvent(new PointerEvent('pointerup', {
+      bubbles: true, pointerId: 1, clientX: depot.x, clientY: depot.y
+    }));
+
+    await new Promise((resolve) => setTimeout(resolve, 30));
+
+    expect(container.querySelector('.ua-outil-fantome')).toBeFalsy();
+    expect(dropDelegate).toHaveBeenCalledWith('OBJ-FACTURE');
+
+    const registry = editor.getDiagram().get('elementRegistry');
+    const shape = registry.getAll().find(
+      (element) => element.businessObject &&
+        element.businessObject.hostKey === 'OBJ-FACTURE');
+
+    expect(shape).toBeTruthy();
   });
 
   it('le délégué échoue : rien n\'est posé et le message de l\'hôte s\'affiche (critère 3)', async () => {

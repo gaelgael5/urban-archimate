@@ -111,6 +111,40 @@ describe('contract — hydrated model validation', () => {
     const { errors } = validateHydratedModel(model);
     expect(errors.some((e) => e.code === 'schema')).toBe(true);
   });
+
+  it('accepte libelles (rangs >= 1) et x-etiquettes, refuse le rang 0 et les clés inconnues', () => {
+    // la position d'une 2e étiquette déplacée, produite par le composant
+    const valide = exampleModel();
+    const vueId = Object.keys(valide.graphique.data.vues)[0];
+    const vue = valide.graphique.data.vues[vueId];
+    const connexionId = Object.keys(vue.connexions || { C1: {} })[0] || 'C1';
+    vue.connexions = vue.connexions || {};
+    vue.connexions[connexionId] = {
+      ...(vue.connexions[connexionId] || {}),
+      libelles: { 1: { position: 0.5, dx: 12, dy: -20 } }
+    };
+    valide.types[0].data['x-etiquettes'] = [
+      { valeur: '$.nom' }, { valeur: '$.proprietes.acces', couleur: '#b3540f' }
+    ];
+
+    expect(validateHydratedModel(valide).errors).toEqual([]);
+
+    // le rang 0 appartient à `libelle`, pas à `libelles`
+    const rangZero = exampleModel();
+    rangZero.graphique.data.vues[vueId].connexions = {
+      [connexionId]: { libelles: { 0: { dx: 1 } } }
+    };
+    expect(validateHydratedModel(rangZero).errors
+      .some((e) => e.code === 'schema')).toBe(true);
+
+    // une clé inconnue dans une géométrie d'étiquette est refusée
+    const cleInconnue = exampleModel();
+    cleInconnue.graphique.data.vues[vueId].connexions = {
+      [connexionId]: { libelle: { dx: 1, rotation: 45 } }
+    };
+    expect(validateHydratedModel(cleInconnue).errors
+      .some((e) => e.code === 'schema')).toBe(true);
+  });
 });
 
 describe('contract — dehydration (save)', () => {

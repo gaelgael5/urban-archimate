@@ -89,7 +89,59 @@ export interface TypeSchema {
   /** Required property names. */
   required?: string[];
 
+  /**
+   * Labels drawn on the connections of this relation type, replacing
+   * the default label (the relation name). An entry whose resolved
+   * value is empty is not drawn.
+   */
+  'x-etiquettes'?: TypeLabel[];
+
   [key: string]: unknown;
+}
+
+/** One configured label of a relation type (`x-etiquettes`). */
+export interface TypeLabel {
+
+  /** Path into the object (`$.nom`, `$.proprietes.acces`) or a literal. */
+  valeur: string;
+
+  /**
+   * CSS color of the text (host data: `#0b6e6a`, `teal`,
+   * `var(--ua-accent)`); default: the notation text color.
+   */
+  couleur?: string;
+
+  /**
+   * CSS color of the label background (host data, same convention as
+   * `couleur`). The component draws a rectangle fitted to the text
+   * with a small fixed inset; the rectangle is part of the label
+   * (clicking or dragging it is clicking or dragging the label).
+   * Absent or empty: no background.
+   */
+  fond?: string;
+
+  /**
+   * Space in pixels (integer ≥ 0) added above the label in the
+   * default stack. The first label sits above the line, so its
+   * `marge_haute` has no effect. An unreadable value counts as 0.
+   */
+  marge_haute?: number;
+
+  /**
+   * Space in pixels (integer ≥ 0) added below the label in the
+   * default stack. On the first label (above the line) it pushes the
+   * label further up, away from the line. An unreadable value counts
+   * as 0.
+   */
+  marge_basse?: number;
+
+  /**
+   * Default width of the label in pixels (replaces the automatic
+   * 90 px wrap width). Clamped to 40..600; an unreadable value
+   * counts as absent. A width set with the mouse on one label wins
+   * over it.
+   */
+  largeur?: number;
 }
 
 // ---------------------------------------------------------------------------
@@ -270,6 +322,19 @@ export interface NodeGeometry {
 /** Anchor side of a connection end. */
 export type Anchor = 'gauche' | 'droite' | 'haut' | 'bas';
 
+/**
+ * Position of one connection label: a point along the line
+ * (`position`, 0..1, default 0.5) plus an offset from it.
+ */
+export interface LabelGeometry {
+  position?: number;
+  dx?: number;
+  dy?: number;
+
+  /** Width set with the mouse (pixels); absent: the default width. */
+  largeur?: number;
+}
+
 /** Geometry of a connection. */
 export interface ConnectionGeometry {
   ancre_source?: Anchor;
@@ -278,8 +343,11 @@ export interface ConnectionGeometry {
   /** Intermediate waypoints. */
   points?: { x: number, y: number }[];
 
-  /** Position of the connection label. */
-  libelle?: { position?: number, dx?: number, dy?: number };
+  /** Position of the first connection label. */
+  libelle?: LabelGeometry;
+
+  /** Positions of the other labels, by label rank ("1", "2", ...). */
+  libelles?: Record<string, LabelGeometry>;
 }
 
 /** Graphics of one view. */
@@ -324,6 +392,12 @@ export interface ToolboxContext {
 
   /** Id of the current view. */
   vueId?: string;
+
+  /** Keys of the retained elements of the model (live state). */
+  elements?: ObjectKey[];
+
+  /** Keys of the elements placed in the current view (live state). */
+  elementsVue?: ObjectKey[];
 }
 
 /** What the host returns when a tool is dropped. */
@@ -376,6 +450,148 @@ export interface Delegates {
     cleSource: ObjectKey,
     cleCible: ObjectKey
   ) => Promise<AllowedRelationType[]> | AllowedRelationType[];
+
+  /**
+   * Hands the whole connect gesture to the host: called with the two
+   * object keys, it returns the relations to place (existing or new,
+   * full data) — the component opens no internal panel. `null`, or an
+   * empty list, cancels the gesture. When this delegate is provided,
+   * `allowedRelations` is not consulted for the gesture.
+   */
+  connect?: (
+    cleSource: ObjectKey,
+    cleCible: ObjectKey
+  ) => Promise<ConnectResult | null> | ConnectResult | null;
+
+  /**
+   * Hands the result of `search(texte)` to the host: called once per
+   * search, with the text and every object placed in the views (see
+   * {@link SearchCandidate}), it returns the keys to keep, in the
+   * order to show them. Keys of no placed object are ignored, a
+   * repeated key counts once. Without this delegate, the component
+   * searches the labels on its own.
+   */
+  search?: (
+    texte: string,
+    candidats: SearchCandidate[]
+  ) => Promise<ObjectKey[]> | ObjectKey[];
+
+  /**
+   * Lets the host decide what a paste places: called once per paste,
+   * with the keys of the copied objects to place in the displayed view
+   * (elements and relations it does not place yet; notes and frames
+   * never reach the host) and the target view, as the toolbox gets it.
+   * It returns the accepted objects with their CURRENT data, and the
+   * refused ones with a reason. A key neither accepted nor refused is
+   * left aside. Without this delegate, a paste places only the objects
+   * already loaded in the model, with no viewpoint check.
+   */
+  paste?: (
+    keys: ObjectKey[],
+    context: ToolboxContext
+  ) => Promise<PasteResult> | PasteResult;
+}
+
+/** What the host returns when a paste is delegated to it. */
+export interface PasteResult {
+
+  /**
+   * Accepted objects, existing in the host space (with their
+   * `chemin`), with their current data: the component draws this data,
+   * not the one of the moment of the copy. Keys that were not asked
+   * are ignored.
+   */
+  objects: HydratedRef<CartographyObject>[];
+
+  /** Schemas of types the component does not know yet. */
+  schemas?: HydratedRef<TypeSchema>[];
+
+  /** Rule blocks of types the component does not know yet. */
+  rules?: {
+    elements?: RuleBlock[];
+    relationships?: RuleBlock[];
+  };
+
+  /** Refused objects, each with the reason shown to the user. */
+  refused?: PasteRefusal[];
+}
+
+/** An object the host refuses to place in the target view. */
+export interface PasteRefusal {
+
+  key: ObjectKey;
+
+  /** Why, e.g. « type interdit par le point de vue de la vue ». */
+  reason: string;
+}
+
+/** One object a paste did not place, named, with the reason. */
+export interface PasteIssue {
+
+  key: ObjectKey;
+
+  /** Name of the object as it was drawn at copy time, or its key. */
+  label: string;
+
+  reason: string;
+}
+
+/**
+ * What a paste did: returned by `paste()` and carried by the `paste`
+ * event. The component also shows it in a message.
+ */
+export interface PasteReport {
+
+  /** Id of the view pasted into. */
+  vueId: string;
+
+  /** Keys of the elements and relations placed, in placing order. */
+  placed: ObjectKey[];
+
+  /** How many notes and group frames were pasted (new ones). */
+  notes: number;
+  frames: number;
+
+  /**
+   * Copied objects the view already placed: not placed a second time;
+   * the pasted relations connect to the node already there.
+   */
+  alreadyInView: ObjectKey[];
+
+  /** Objects the host refused (`paste` delegate). */
+  refused: PasteIssue[];
+
+  /**
+   * Objects left aside by the component: a relation whose end is not
+   * in the view after the paste, an object missing from the loaded
+   * model (no delegate), an object the host did not return.
+   */
+  skipped: PasteIssue[];
+}
+
+/** Emitted when a copy keeps the selection for a paste. */
+export interface CopyEvent {
+
+  /** How many objects were copied (notes and frames included). */
+  count: number;
+}
+
+/** What the host returns when a connect gesture is delegated to it. */
+export interface ConnectResult {
+
+  /**
+   * Relations to place between the two nodes, existing (with their
+   * `chemin`) or new (no `chemin`: they come out in
+   * `SaveResult.nouvellesRelations`). Placed in the direction their
+   * own `source` / `cible` give, whatever the gesture was.
+   */
+  relations: HydratedRef<CartographyObject>[];
+
+  /** Schemas of relation types the component does not know yet. */
+  schemasType?: HydratedRef<TypeSchema>[];
+
+  /** Rule blocks of relation types the component does not know yet. */
+  regles?: RuleBlock[];
 }
 
 // ---------------------------------------------------------------------------
@@ -410,21 +626,81 @@ export interface ChangedEvent {
   scope: string;
 }
 
-/** Emitted when an element or connection is selected. */
-export interface SelectionEvent {
+/** One selected element, as the selection event reports it. */
+export interface SelectionElement {
 
-  /** Key of the selected object, if the selection maps to one. */
+  /** Key of the selected object (absent for a note or a frame). */
   cle?: ObjectKey;
 
   /** Node or connection id in the view. */
   viewElementId?: string;
 
-  /** 'node' | 'connection' | 'note' | 'cadre' | null (cleared). */
+  /** 'node' | 'connection' | 'note' | 'cadre'. */
+  kind: string;
+}
+
+/** Emitted whenever the selection changes. */
+export interface SelectionEvent {
+
+  /** Key of the FIRST selected object, if the selection maps to one. */
+  cle?: ObjectKey;
+
+  /** Node or connection id of the FIRST selected element. */
+  viewElementId?: string;
+
+  /** Kind of the FIRST selected element, null when cleared. */
   kind?: string | null;
+
+  /** Every selected element, in diagram selection order. */
+  elements: SelectionElement[];
+
+  /** How many elements are selected (elements.length). */
+  count: number;
+}
+
+/**
+ * One result of `search(texte)`: an object placed in the views of the
+ * model, as `select(cle)` takes it.
+ */
+export interface ObjectMatch {
+
+  /** Functional key of the object. */
+  cle: ObjectKey;
+
+  /**
+   * Label of the object: its name as the diagram draws it, or its key
+   * when it has no name.
+   */
+  libelle: string;
+}
+
+/**
+ * One object placed in the views, as the `search` delegate receives
+ * it. The candidates come found ones first, in the order `search`
+ * would return them without delegate, then the others in alphabetical
+ * order of the label, then of the key: keeping the keys of the found
+ * ones, in order, gives exactly the result without delegate.
+ */
+export interface SearchCandidate extends ObjectMatch {
+
+  /**
+   * Verdict of the component's own search: the label contains the
+   * text (case, accents and repeated spaces ignored). Always true for
+   * an empty text.
+   */
+  trouve: boolean;
+
+  /**
+   * Live data of the object, as a copy: as loaded, as updated by
+   * `updateObject`, or a relationship drawn in this session (no file
+   * yet). A relationship carries its `source` and `cible`.
+   */
+  objet: CartographyObject;
 }
 
 /** Event names used by the component. */
-export type EventName = 'changed' | 'selection' | 'import.done';
+export type EventName =
+  'changed' | 'selection' | 'vue.changed' | 'import.done' | 'copy' | 'paste';
 
 // ---------------------------------------------------------------------------
 // Errors

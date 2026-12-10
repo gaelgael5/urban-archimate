@@ -1,5 +1,7 @@
 # Contrat du composant urban-archimate
 
+> English version: [contract.md](./contract.md)
+
 Le composant fournit le diagramme et la transformation du document
 YAML. **Il ne touche jamais au disque** : l'hôte (Ossie-studio ou la
 page de démonstration) lit et écrit les fichiers et reste **la seule
@@ -67,9 +69,12 @@ chaque entrée nomme l'élément en cause. Contrôles à la lecture :
 
 ```ts
 interface Delegates {
-  toolbox?(context: { pointDeVue?, vueId? }): ToolGroup[] | Promise<ToolGroup[]>;
+  toolbox?(context: { pointDeVue?, vueId?, elements?, elementsVue? }): ToolGroup[] | Promise<ToolGroup[]>;
   drop?(cle: string): DropResult | Promise<DropResult>;
   allowedRelations?(cleSource, cleCible): AllowedRelationType[] | Promise<AllowedRelationType[]>;
+  connect?(cleSource, cleCible): ConnectResult | null | Promise<ConnectResult | null>;
+  search?(texte: string, candidats: SearchCandidate[]): ObjectKey[] | Promise<ObjectKey[]>;
+  paste?(keys: ObjectKey[], context: { pointDeVue?, vueId?, elements?, elementsVue? }): PasteResult | Promise<PasteResult>;
 }
 ```
 
@@ -85,9 +90,397 @@ interface Delegates {
   autorisés (chacun avec son type ArchiMate et le schéma qui pilote la
   grille de propriétés). S'il n'en rend aucun, la liaison est refusée
   avec un message nommant les deux objets.
+- **`connect`** (facultatif) : prend tout le geste de liaison en
+  charge à la place d'`allowedRelations` ; voir « Création de relation
+  déléguée à l'hôte » plus bas.
+- **`search`** (facultatif) : reprend le résultat de `search(texte)`,
+  pour filtrer sur ce que le composant ne connaît pas (les propriétés
+  des objets, celles des objets reliés) ; voir « Recherche déléguée à
+  l'hôte » plus bas.
+- **`paste`** (facultatif) : décide de ce qu'un collage pose dans la
+  vue cible (point de vue, objets supprimés) et en rend les données
+  actuelles ; voir « Collage contrôlé par l'hôte » plus bas.
 
 Le composant n'invente jamais ce qu'un délégué aurait dû répondre : un
-délégué absent désactive l'interaction correspondante.
+délégué absent désactive l'interaction correspondante. Les délégués
+facultatifs `connect`, `search` et `paste` font exception : sans eux,
+le composant garde son comportement propre (voir chacun).
+
+## L'élément `<urban-archimate>`
+
+L'élément personnalisé porte le même contrat que la façade
+`UrbanArchimateEditor`. Ses styles sont isolés (shadow DOM).
+
+| Attribut | Propriété | Effet |
+|---|---|---|
+| `read-only` | `readOnly` | lecture seule : aucune modification, aucun événement de modification |
+| `no-properties` | `noProperties` | masque la grille de propriétés intégrée (l'hôte branche la sienne) |
+| `toolbox-accordeon` | `toolboxAccordeon` | boîte à outils en accordéon (voir plus bas) |
+
+| Méthode | Rôle |
+|---|---|
+| `delegates` (propriété) | les fonctions fournies par l'hôte |
+| `loadModel(modele)` | charge un modèle hydraté (objet ou texte YAML) ; rend les avertissements |
+| `save()` | rend `{ modele, graphique, nouvellesRelations }` |
+| `updateObject(objet)` | met à jour un objet déjà chargé, sans rechargement |
+| `refreshToolbox()` | redemande la boîte à outils immédiatement |
+| `exportExchange()` | rend l'export Open Group (XSD 3.1) en XML |
+| `getExportCapabilities()` | les formats d'export du composant (voir « Exports ») |
+| `exportDiagram(requete)` | produit un export (voir « Exports ») |
+| `setCurrentVue(vueId)` | affiche une autre vue du modèle |
+| `fit(options?)` | centre le diagramme à un zoom lisible (voir ci-dessous) |
+| `search(texte)` | cherche les objets du diagramme par leur nom, ou comme le décide le délégué `search` ; rend une promesse de `[{ cle, libelle }]` (voir ci-dessous) |
+| `select(cle)` | sélectionne un objet sur le diagramme ; rend une promesse de booléen (voir ci-dessous) |
+| `selectAll()` | sélectionne tous les objets de la vue affichée, comme Ctrl + A ; rend leur nombre (voir ci-dessous) |
+| `copy()` | retient la sélection pour un collage, comme Ctrl + C ; rend le nombre d'objets copiés (voir ci-dessous) |
+| `paste(position?)` | colle ce qui est copié dans la vue affichée, comme Ctrl + V ; rend une promesse du compte rendu (voir ci-dessous) |
+| `canPaste()` | dit si `paste()` collerait (pour griser un bouton de l'hôte) |
+| `editor` (propriété) | la façade `UrbanArchimateEditor` sous-jacente |
+
+**Cadrer : `fit(options?)`.** Centre le dessin de la vue affichée sur
+l'écran et règle le zoom pour qu'on puisse le lire : le plus grand
+zoom auquel tout le dessin tient avec une marge, borné entre
+`minZoom` et `maxZoom`. Un petit diagramme garde sa taille naturelle
+(il n'est pas agrandi) ; un grand reste lisible et déborde autour de
+son centre. Le cadrage se calcule depuis la géométrie du modèle, pas
+depuis le dessin affiché. Options : `padding` (marge en pixels
+d'écran, défaut 40), `minZoom` (défaut 0,6 : en dessous, les
+libellés ne se lisent plus), `maxZoom` (défaut 1). La méthode rend le
+zoom appliqué, ou `null` quand rien n'est cadré : aucun modèle, élément
+hors de la page, ou composant sans taille (masqué) — le cadrage
+s'applique alors dès qu'il est montré. Aucun événement de
+modification. Le bouton ⤢ de la barre de zoom fait le même cadrage.
+Des valeurs incohérentes (`padding` < 0, `minZoom` > `maxZoom`) lèvent
+une erreur.
+
+**Chercher : `search(texte)`.** Cherche parmi les objets placés dans
+les vues du modèle — éléments et relations ; ni les notes, ni les
+cadres, ni les objets retenus mais placés nulle part. Un objet est
+trouvé quand son **libellé** contient le texte, sans tenir compte de
+la casse, des accents ni des espaces répétés. Le libellé est le nom
+que le diagramme dessine (après les règles de traduction), ou la clé
+d'un objet sans nom. La méthode rend une promesse d'un tableau
+`{ cle, libelle }`, un par objet même s'il est placé plusieurs fois :
+d'abord les libellés
+qui **commencent** par le texte, puis les autres, chaque groupe dans
+l'ordre alphabétique. Un texte vide liste tous les objets placés ;
+sans modèle, ou sur un élément jamais mis dans la page, le tableau est
+vide. La recherche suit l'état vivant (objets posés, renommés par
+`updateObject`, relations tracées). Elle ne change rien : ni vue, ni
+sélection, ni événement.
+
+**Recherche déléguée à l'hôte : le délégué `search`.** Le composant ne
+cherche que sur le libellé. Avec le délégué `search`, c'est l'hôte qui
+décide, par exemple pour filtrer sur les propriétés des objets reliés
+(« les applications reliées à un processus dont le responsable est
+X »). `search(texte)` l'appelle **une fois**, avec le texte et
+**tous** les objets placés, trouvés ou non :
+
+```ts
+interface SearchCandidate {
+  cle: ObjectKey;           // clé de l'objet
+  libelle: string;          // libellé dessiné, comme search le rend
+  trouve: boolean;          // la recherche du composant le trouve
+  objet: CartographyObject; // ses données vivantes, en copie
+}
+```
+
+- `trouve` est le verdict de la recherche par libellé ; il vaut `true`
+  pour tous quand le texte est vide.
+- `objet` porte les données vivantes : telles que chargées, mises à
+  jour par `updateObject`, ou relation tracée dans la session. Une
+  relation porte `source` et `cible`. Ce sont des copies : l'hôte ne
+  peut pas modifier le modèle par là.
+- Ordre des candidats : d'abord les trouvés, dans l'ordre que `search`
+  rendrait sans délégué ; puis les autres, par ordre alphabétique du
+  libellé, puis de la clé. Garder les clés des trouvés, dans l'ordre,
+  redonne exactement le résultat sans délégué.
+
+Le délégué rend (directement ou par une promesse) la **liste des clés**
+à garder, dans l'ordre voulu ; `search` rend les `{ cle, libelle }`
+dans cet ordre. Une clé qui ne désigne aucun objet placé est ignorée ;
+une clé répétée ne compte qu'une fois. Si le délégué rejette, `search`
+rejette avec la même erreur ; s'il rend autre chose qu'un tableau de
+chaînes, `search` rejette avec une `TypeError`. Sans modèle, ou sur un
+élément jamais mis dans la page, le délégué n'est pas appelé et le
+tableau est vide. La recherche reste en lecture seule.
+
+```js
+editeur.delegates = {
+  ...delegues,
+  // les objets trouvés reliés à un objet dont le responsable est X
+  search(texte, candidats) {
+    const parCle = new Map(candidats.map((c) => [ c.cle, c.objet ]));
+    const responsableX = (cle) => parCle.get(cle)?.proprietes?.responsable === 'X';
+    const relieAX = (cle) => candidats.some(({ objet: r }) =>
+      r.source && r.cible &&
+      ((r.source === cle && responsableX(r.cible)) ||
+       (r.cible === cle && responsableX(r.source))));
+
+    return candidats.filter((c) => c.trouve && relieAX(c.cle)).map((c) => c.cle);
+  }
+};
+```
+
+**Sélectionner : `select(cle)`.** Sélectionne l'objet de cette clé,
+telle que `search` la rend : toutes ses places dans la vue affichée
+(un objet placé deux fois est sélectionné deux fois ; une relation
+l'est par sa connexion). Quand la vue affichée ne le place pas, la
+première vue du modèle qui le place est d'abord ouverte (événement
+`vue-changed`). Une sélection hors de l'écran y est amenée, sans
+changer le zoom. La méthode émet `selection`, comme un clic, et ne
+modifie ni le modèle ni le dessin (aucun `changed`, marche en lecture
+seule). Elle rend une promesse : `true` quand l'objet est sélectionné,
+`false` sans rien changer quand aucune vue ne le place, qu'aucun
+modèle n'est chargé ou que l'élément n'est pas dans la page. Un texte
+ou une clé qui n'est pas une chaîne fait rejeter la promesse avec une
+`TypeError`.
+
+**Tout sélectionner : `selectAll()`.** Fait la même chose que Ctrl + A
+et que l'entrée « Tout sélectionner » du menu du clic droit, pour un
+hôte qui propose le geste ailleurs (bouton, menu à lui) : sélectionne
+tous les objets de la vue affichée — éléments, relations, notes et
+cadres ; rien des autres vues — et émet `selection` une fois, comme
+un clic. Les étiquettes des relations ne comptent pas à part. La
+méthode rend le nombre d'objets sélectionnés : `0`, sans événement,
+sur une vue vide, sans modèle ou sur un élément jamais mis dans la
+page. Elle ne modifie ni le modèle ni le dessin et marche en lecture
+seule.
+
+**Copier et coller : `copy()`, `paste(position?)`, `canPaste()`.**
+Copier retient la sélection de la vue affichée ; coller la pose dans
+la vue affichée — une autre vue du même modèle, ou une vue d'un autre
+modèle ouvert dans la même page. Coller pose **les mêmes objets**
+(mêmes clés), jamais des doublons : le composant ne crée aucun objet
+de l'hôte.
+
+- `copy()` fait comme Ctrl + C et l'entrée « Copier » du menu. Il
+  retient les éléments, notes et cadres sélectionnés, avec ce qui est
+  dessiné dedans ; les relations sélectionnées ; les relations dont
+  les deux extrémités sont copiées, même non sélectionnées. Pour
+  chacun : la clé (les données sont relues au collage), la taille, la
+  place dans le groupe et l'imbrication. Il rend le nombre d'objets
+  copiés et émet `copy` (`{ count }`) ; `0`, sans événement, quand
+  rien n'est sélectionné : la copie précédente reste. Marche en
+  lecture seule. Le presse-papiers du système n'est pas utilisé : ce
+  qui est copié est gardé **au niveau de la page**, et survit à un
+  changement de vue, à l'élément recréé par l'hôte et au chargement
+  d'un autre modèle.
+- `paste(position?)` fait comme Ctrl + V et l'entrée « Coller » du
+  menu : il pose ce qui est copié dans la vue affichée, **en une
+  seule opération** — une annulation retire tout le collage,
+  `changed` part une fois, et ce qui est collé devient la sélection.
+  `position` : le coin haut gauche du groupe, en coordonnées du
+  dessin (celles du fichier graphique) ; sans elle, sous le pointeur
+  s'il est sur le dessin, sinon au centre de la partie visible (le
+  menu colle au point du clic droit). Le groupe garde ses positions
+  relatives, ses tailles et ses imbrications — une imbrication est
+  gardée si le parent est collé aussi ou déjà dans la vue ; une
+  relation collée avec ses deux extrémités garde ses coudes et la
+  place de ses étiquettes.
+  - Un élément déjà dans la vue n'y est pas posé une seconde fois :
+    les relations collées se branchent sur lui. Une relation n'est
+    posée que si ses deux extrémités sont dans la vue après le
+    collage ; sinon elle est laissée de côté. Les notes et les cadres
+    sont collés comme de nouveaux, avec leur texte.
+  - Les relations collées sont des relations existantes : jamais
+    dans `nouvellesRelations`. `save()` rend les nouveaux nœuds dans
+    le graphique de la vue, sans identifiant en double.
+  - La promesse rend le compte rendu, émis aussi en `paste` et
+    affiché dans un message en bas à gauche du dessin (il reste tant
+    qu'il nomme un refus ou un objet laissé de côté) :
+
+    ```ts
+    interface PasteReport {
+      vueId: string;
+      placed: ObjectKey[];         // éléments et relations posés
+      notes: number;               // notes collées
+      frames: number;              // cadres collés
+      alreadyInView: ObjectKey[];  // déjà dans la vue : pas reposés
+      refused: PasteIssue[];       // refusés par l'hôte
+      skipped: PasteIssue[];       // laissés de côté par le composant
+    }
+    interface PasteIssue { key: ObjectKey; label: string; reason: string; }
+    ```
+
+  - Elle rend `null`, sans rien faire, quand rien n'est copié, en
+    lecture seule, sans modèle, ou pendant une autre pose. Si le
+    délégué `paste` rejette ou répond mal (`TypeError`), elle rejette,
+    le message affiche l'erreur et rien n'est posé ; de même si la
+    vue affichée change pendant que l'hôte répond.
+- `canPaste()` rend vrai quand quelque chose est copié dans la page,
+  qu'un modèle est chargé et que l'élément n'est pas en lecture seule
+  : de quoi griser un bouton « Coller » de l'hôte (à relire sur
+  l'événement `copy`).
+
+**Collage contrôlé par l'hôte : le délégué `paste`.** Appelé **une
+fois** par collage, avec les clés des objets copiés à poser (éléments
+et relations que la vue ne place pas encore ; jamais les notes ni les
+cadres) et la vue cible, sous la forme que reçoit `toolbox` (`vueId`,
+`pointDeVue`, `elements`, `elementsVue`). Il rend :
+
+```ts
+interface PasteResult {
+  objects: { chemin: string, data: CartographyObject }[]; // acceptés, données actuelles
+  schemas?: { chemin: string, data: TypeSchema }[];       // types encore inconnus
+  rules?: { elements?: RuleBlock[], relationships?: RuleBlock[] };
+  refused?: { key: ObjectKey, reason: string }[];
+}
+```
+
+Le composant pose les objets acceptés avec les données rendues, pas
+celles du moment de la copie (un objet déjà chargé est mis à jour
+partout, comme par `updateObject`), et dit chaque refus en nommant
+l'objet et sa raison. Une clé ni acceptée ni refusée est laissée de
+côté ; une clé non demandée est ignorée. Un objet que les règles ne
+savent pas traduire est laissé de côté avec le message du moteur.
+
+```js
+editeur.delegates = {
+  ...editeur.delegates,
+  async paste(keys, { pointDeVue }) {
+    const objects = [];
+    const refused = [];
+
+    for (const key of keys) {
+      const ref = await espace.lire(key);           // { chemin, data } ou null
+
+      if (!ref) {
+        refused.push({ key, reason: 'objet supprimé depuis la copie' });
+      } else if (!pointDeVueAccepte(pointDeVue, ref.data.type)) {
+        refused.push({ key, reason: 'type interdit par le point de vue de la vue' });
+      } else {
+        objects.push(ref);
+      }
+    }
+
+    return { objects, refused };
+  }
+};
+```
+
+**Sans ce délégué**, le collage ne pose que les objets déjà chargés
+dans le modèle, sans contrôle de point de vue ; dans un autre modèle,
+les objets absents sont laissés de côté (« absent du modèle
+chargé »). Un hôte qui monte de version sans fournir le délégué
+continue de marcher.
+
+Un élément **jamais mis dans la page** peut charger un modèle :
+`loadModel` le vérifie (mêmes refus) et le garde ; il est dessiné dès
+que l'élément est attaché, et il s'exporte entre-temps. Un élément
+retiré puis remis dans la page recrée son éditeur avec le dernier
+modèle chargé.
+
+| Événement | Quand | `detail` |
+|---|---|---|
+| `changed` | à chaque modification | — |
+| `selection` | à chaque changement de sélection | voir « Autres » |
+| `vue-changed` | quand la vue affichée change | `{ vueId }` |
+| `import-done` | à la fin d'un chargement | `{ warnings }` |
+| `copy` | quand une copie retient la sélection | `{ count }` |
+| `paste` | à la fin d'un collage | le compte rendu (`PasteReport`) |
+
+Le module Python sert l'élément et ses fichiers au chemin choisi :
+`urban-archimate.js`, les types TypeScript (`types/`), le JSON Schema,
+et les licences (`LICENSE`, `NOTICE`, `THIRD-PARTY-LICENSES.txt` ;
+voir [licences.md](./licences.md)).
+
+## Exports (standard urban-*)
+
+Le composant fait lui-même ses exports, selon le standard « Export des
+composants web urban-* » version 1 (docflow `globals`) : une méthode
+dit ce qu'il sait faire, une autre produit le fichier. Un hôte s'en
+sert sans rien savoir des entrailles du composant.
+
+```ts
+getExportCapabilities(): Promise<ExportCapabilities>
+exportDiagram(requete: ExportRequest): Promise<ExportResult>
+```
+
+Les types `Export*` et la classe `ExportError` sont exportés par le
+paquet. Les mêmes méthodes existent sur la façade
+`UrbanArchimateEditor`.
+
+| `format` | Genre | Version | Portée | Contenu |
+|---|---|---|---|---|
+| `svg` | `view` | `1.1` | une vue | le dessin de la vue, SVG autonome |
+| `png` | `view` | `1.2` | une vue | le même dessin, rastérisé |
+| `archimate-exchange` | `model` | `3.1` | le modèle | ce que rend `exportExchange()` |
+| `mermaid` | `flowchart` | `11` (défaut), `10` | une vue | organigramme Mermaid stylé |
+| `plantuml` | `archimate` | `1.2023+` | une vue | PlantUML, bibliothèque ArchiMate standard |
+
+Options : `margin` (px, défaut 20, de 0 à 200) et `background`
+(couleur CSS ou `transparent`, défaut `#ffffff`) pour `svg` et `png` ;
+`scale` (densité, défaut 2, de 1 à 4) pour `png`.
+
+- **Capacités statiques** : la réponse ne dépend ni du modèle ni de
+  l'écran ; elle est disponible avant tout chargement, sur un élément
+  jamais attaché. Le paquet Python publie la même description dans
+  `static/export-capabilities.json` (servi par `mount()`).
+- **Indépendant de l'affichage** : composant visible, masqué
+  (`visibility: hidden`, `display: none`), hors écran, de taille nulle
+  ou jamais mis dans la page — même fichier. Le cadrage se calcule
+  depuis la géométrie du modèle, jamais depuis le dessin affiché.
+- **Toute vue** : `view` désigne la vue à exporter (absente : la vue
+  affichée). La vue affichée ne change pas.
+- **Aucun effet de bord** : ni le modèle, ni la sélection, ni la vue,
+  ni le zoom ne changent, et aucun événement n'est émis. Deux appels
+  identiques rendent le même contenu, au même octet près.
+- **État vivant** : l'export montre le dessin tel qu'il est, y compris
+  ce qui n'est pas encore enregistré (objets posés, déplacés,
+  relations tracées).
+- **SVG autonome** : styles en ligne (aucune `var(--…)`), aucun lien
+  externe, aucun artefact d'interaction, identifiants XML valides,
+  marqueurs des relations dans le fichier. La police du diagramme
+  n'est pas embarquée dans le SVG : la pile de polices se termine par
+  une famille générique (`sans-serif`), utilisée là où la police
+  manque.
+- **PNG** : rastérisation du SVG dans un `<canvas>` hors page. Pour
+  que le texte garde sa police, le composant embarque, le temps de la
+  rastérisation, la première police de la pile que la page fournit
+  (feuilles de style lisibles, même origine). Sinon le texte est rendu
+  avec la famille de repli et l'avertissement `EXPORT_FONT_FALLBACK`
+  le dit.
+- **Mermaid et PlantUML** : ce qui est exporté est ce que montre la
+  vue (ses nœuds et connexions), pas tout le modèle ; les positions ne
+  sont pas reprises (Mermaid et PlantUML placent eux-mêmes). Mermaid :
+  `flowchart LR`, un nœud par élément (nom, type ArchiMate en
+  sous-titre), une classe (`classDef`) par couche, une flèche par
+  connexion nommée par le type de relation, pointillée pour accès,
+  influence, association, réalisation et spécialisation ; Mermaid 11
+  donne une forme par genre (`@{ shape: … }`), Mermaid 10 les formes
+  classiques. PlantUML : `!include <archimate/Archimate>`, une macro
+  par type (`Technology_Service`, `Technology_Node`…), `Rel_<Type>`
+  nommée par la relation, accès orienté (`Rel_Access_r`, `_w`, `_rw`),
+  jonction `Junction_And` / `Junction_Or` (libellé d'une espace),
+  type sans macro exporté comme `Grouping` générique (compté
+  `generic`). Dans les deux : un cadre — ou un regroupement qui a des
+  enfants — contient ses enfants (`subgraph`, `Grouping … { … }`) ;
+  les autres éléments imbriqués sont exportés à côté de leur parent ;
+  une note n'est pas exportée et est comptée ; un nœud ou une
+  connexion qui ne se résout pas est sauté et compté. Dans PlantUML,
+  un guillemet d'un libellé devient une apostrophe et un retour à la
+  ligne `\n`. Ce comportement suit la description de l'export que
+  faisait Ossie-studio côté serveur (tickets Ossie db06b8e6 et
+  410c205e) ; ses fichiers de référence n'ont pas pu être relus pour
+  cette version, un écart de détail reste donc possible.
+- **Compteurs** : `counts.exported` par catégorie — `element`,
+  `relation`, `lien` (trait entre une note et un élément), `note`,
+  `cadre` (et `generic` en PlantUML) ; pour `archimate-exchange` :
+  `element`, `relation`, `vue`.
+  Une vue vide rend un fichier valide avec l'avertissement
+  `EXPORT_EMPTY`.
+- **Nom de fichier** : slug du nom du modèle, suffixé du slug de la vue
+  quand le modèle a plusieurs vues (`boutique-cooperation.svg`).
+- **Erreurs** : la promesse est rejetée avec une `ExportError` dont
+  `code` vaut `EXPORT_FORMAT_UNKNOWN`, `EXPORT_GENRE_UNKNOWN`,
+  `EXPORT_VERSION_UNKNOWN`, `EXPORT_OPTION_INVALID`,
+  `EXPORT_VIEW_UNKNOWN`, `EXPORT_NO_DOCUMENT` (aucun modèle chargé) ou
+  `EXPORT_FAILED`. Une valeur inconnue est refusée, jamais remplacée
+  par le défaut.
+- **Méthodes existantes** : `exportExchange()` reste ; `saveSVG()` du
+  diagramme (`editor.getDiagram().saveSVG()`) rend le format `svg` de
+  la vue affichée — le même dessin.
 
 ## Sortie — l'enregistrement
 
@@ -108,7 +501,7 @@ Le composant garde le modèle **propre** : il ne rend pas un document
 dont aucun objet n'est retenu, ni un nœud qui désigne une clé non
 retenue.
 
-## Attributs ArchiMate de base des relations
+## Attributs ArchiMate de base
 
 Convention partagée avec Ossie-studio (« les attributs propres à
 ArchiMate sont stockés avec les valeurs ArchiMate, l'écran affichant
@@ -119,6 +512,14 @@ les libellés français ») :
 | `Access` | `proprietes.acces` | `Read`, `Write`, `ReadWrite` (absente = non précisé) | lecture, écriture, lecture-écriture |
 | `Influence` | `proprietes.modificateur` | texte libre (`+`, `++`, `-`, …) | — |
 | `Association` | `proprietes.dirigee` | `true` (absente = non dirigée) | dirigée |
+| `Junction` | `proprietes.jonction` | `And`, `Or` (absente = `And`) | et, ou |
+
+L'hôte n'a qu'un type `Junction` ; le composant résout l'attribut en
+jonction « et » (rond plein) ou « ou » (rond creux) au rendu comme à
+l'export Open Group (`AndJunction` / `OrJunction`). Dans un bloc de
+règles, la clé `junctionType` peut désigner où lire la valeur (chemin
+`$.proprietes.jonction` ou littéral) ; sans bloc, la propriété
+`jonction` de l'objet est lue directement.
 
 La grille de propriétés d'une nouvelle relation est construite à
 partir du schéma du type rendu par le délégué `allowedRelations`
@@ -130,8 +531,159 @@ attributs de base. Une valeur facultative vide n'est pas envoyée.
 - **Lecture seule** : option `readOnly` ; aucune modification possible
   et aucun événement de modification émis.
 - **Événements** : `changed` à chaque modification (indicateur
-  « modifié » de l'hôte) ; `selection` quand un élément ou une
-  connexion est sélectionné, avec la clé de l'objet.
+  « modifié » de l'hôte) ; `selection` à chaque changement de
+  sélection. Son détail porte le premier élément sélectionné (`cle`,
+  `viewElementId`, `kind` — `node`, `connection`, `note`, `cadre`, ou
+  `null` quand la sélection est vide), la liste complète `elements`
+  (une entrée par élément sélectionné, dans l'ordre de la sélection,
+  chacune avec `cle` — absente pour une note ou un cadre —,
+  `viewElementId` et `kind`), et `count`, le nombre d'éléments
+  sélectionnés (`elements.length`).
+- **Étiquettes des relations** : une connexion dont la relation a un
+  nom l'affiche au milieu de la ligne ; pas de nom, pas d'étiquette.
+  Le schéma d'un type de relation peut porter **`x-etiquettes`**, une
+  liste ordonnée qui remplace cette étiquette par défaut : chaque
+  entrée a une `valeur` (chemin dans l'objet comme `$.nom` ou
+  `$.proprietes.acces`, ou littéral — une valeur résolue vide ne
+  s'affiche pas) et une `couleur` facultative (couleur CSS du texte ;
+  absente, la couleur de texte de la notation). Les étiquettes
+  s'empilent au milieu de la ligne, se déplacent à la souris, suivent
+  la ligne, et leurs positions s'enregistrent dans le fichier
+  graphique : `connexions.<id>.libelle` (`{ position, dx, dy }` —
+  `position` entre 0 et 1 le long de la ligne) pour la première,
+  `connexions.<id>.libelles` (mêmes formes, par rang `"1"`, `"2"`, …)
+  pour les suivantes ; une étiquette jamais déplacée n'enregistre
+  rien. `updateObject` recalcule les textes ; une étiquette dont la
+  valeur était vide au montage de la vue apparaît à la prochaine
+  ouverture de la vue. En lecture seule, les étiquettes s'affichent
+  aux positions enregistrées.
+
+  Chaque entrée de `x-etiquettes` accepte quatre clés facultatives
+  de plus. **`fond`** (couleur CSS du fond, même convention que
+  `couleur`) dessine un rectangle derrière le texte, ajusté au texte
+  avec un petit retrait fixe choisi par le composant — le rectangle
+  fait partie de l'étiquette : cliquer ou glisser dessus revient à
+  cliquer ou glisser l'étiquette. **`marge_haute`** et
+  **`marge_basse`** (pixels, entiers ≥ 0) sont des écarts **entre
+  bords** dans l'empilement par défaut. Les étiquettes s'empilent
+  par leur hauteur réelle (lignes et fond compris) : la première est
+  posée par son bord bas au-dessus du trait, les suivantes bord à
+  bord dessous. Un petit écart de base (3 px) sépare le trait de la
+  première étiquette de chaque côté ; `marge_basse` de la première
+  l'éloigne du trait vers le haut (sa `marge_haute` est sans effet) ;
+  sous le trait, l'écart entre deux voisines est la `marge_basse` de
+  celle du dessus plus la `marge_haute` de celle du dessous. La
+  place par défaut d'une étiquette compte les hauteurs et les marges
+  de toutes celles qui la précèdent dans la liste — une étiquette
+  non dessinée (valeur vide) ne compte que ses marges.
+  **`largeur`** (pixels, 40 à 600) remplace la largeur d'habillage
+  automatique (90 px) pour toutes les étiquettes de ce rang : le
+  texte se recoupe à cette largeur et l'étiquette fait cette largeur.
+  Une étiquette peut aussi être élargie ou rétrécie **à la souris**
+  (poignées de la sélection) : cette largeur-là l'emporte sur celle
+  du type, s'enregistre avec la position
+  (`connexions.<id>.libelle.largeur` ou `libelles.<rang>.largeur`)
+  et disparaît au retour à la largeur par défaut. Les marges et la
+  largeur ne changent que la place et la forme par défaut : une
+  étiquette déplacée à la souris garde sa position enregistrée. Une
+  valeur illisible (marge négative ou non numérique, `fond` vide,
+  `largeur` non numérique) compte comme absente, et une `largeur`
+  hors bornes est ramenée dans les bornes, sans refuser le modèle :
+  le contrôle des valeurs est à la charge de l'hôte.
+
+- **Sélection multiple** : Maj + clic ou Ctrl + clic (Cmd + clic sur
+  macOS) ajoute un élément à la sélection ou l'en retire ; Maj +
+  glisser sur le fond dessine un lasso. Les gestes qui suivent
+  (déplacer, retirer de la vue) s'appliquent à toute la sélection.
+- **Tout sélectionner** : Ctrl + A (Cmd + A sur macOS), quand le
+  focus est dans le composant, sélectionne tous les objets de la **vue
+  affichée** — éléments, relations, notes et cadres ; rien des autres
+  vues. Les étiquettes des relations ne comptent pas à part.
+  `selection` part une fois, avec `count`. Dans un champ de texte
+  (édition d'un libellé, grille de propriétés, champ de l'hôte),
+  Ctrl + A garde son effet sur le texte. Vue vide : rien, aucun
+  événement. Marche aussi en lecture seule. L'hôte a le même geste par
+  la méthode `selectAll()`.
+- **Copier, coller** : Ctrl + C et Ctrl + V (Cmd + C, Cmd + V sur
+  macOS), quand le focus est dans le composant, et les entrées
+  « Copier » et « Coller » du menu du clic droit ; voir `copy()` et
+  `paste()`. « Copier » est grisée sans sélection ; « Coller » est
+  grisée quand rien n'est copié et en lecture seule, et Ctrl + V n'y
+  fait rien. Copier marche en lecture seule. Dans un champ de texte,
+  Ctrl + C et Ctrl + V gardent leur effet sur le texte ; avec du texte
+  sélectionné, Ctrl + C copie ce texte.
+- **Focus** : le focus est dans le composant quand il est sur le
+  dessin ou sur l'un de ses boutons (onglets, boîte à outils, zoom).
+  Un clic dans le composant sur ce qui ne prend pas le focus (le nom
+  d'un onglet de vue, un fond de panneau) le donne au dessin : après
+  un changement d'onglet, Ctrl + V colle tout de suite, et Ctrl + Z
+  annule ce collage. Un clic ou un focus hors du composant n'y envoie
+  aucun raccourci.
+- **Menu du clic droit** : un clic droit sur le dessin (sur le fond
+  ou sur un objet) ouvre le menu du composant à l'endroit du clic, à
+  la place de celui du navigateur ; il reste entièrement dans la
+  fenêtre. Il propose « Copier », « Coller » et « Tout
+  sélectionner », chacune avec son raccourci écrit à côté (« Ctrl +
+  C », « ⌘ C » sur macOS…) ; « Tout sélectionner » est grisée sur une
+  vue vide. Clic droit sur un objet hors de la sélection : il
+  devient la sélection avant l'ouverture du menu ; sur un objet déjà
+  sélectionné, ou sur le fond, la sélection reste. Sur macOS, Ctrl +
+  clic ouvre ce menu et Cmd + clic ajoute toujours à la sélection. Le
+  menu se ferme par Échap, par un clic ailleurs, par le choix d'une
+  entrée, quand la vue change ou que le dessin bouge ; les flèches
+  passent d'une entrée à l'autre. Le petit pavé contextuel (relier,
+  retirer de la vue) ne change pas. Marche aussi en lecture seule.
+- **Création de relation déléguée à l'hôte** : avec le délégué
+  optionnel `connect(cleSource, cleCible)`, le geste de liaison part
+  entièrement chez l'hôte — le composant n'ouvre plus aucun panneau
+  interne et ne consulte pas `allowedRelations`. L'hôte rend les
+  relations à poser (`relations` : données complètes, existantes avec
+  leur `chemin` ou nouvelles sans `chemin`), et au besoin les schémas
+  (`schemasType`) et blocs de règles (`regles`) des types de relation
+  encore inconnus du composant. Chaque relation est posée dans le
+  sens que donnent sa `source` et sa `cible`, même inverse du geste ;
+  une relation déjà posée entre ces nœuds n'est pas dupliquée ;
+  `null` ou une liste vide annule le geste sans rien poser ni émettre.
+  Une relation sans `chemin` ressort dans
+  `SaveResult.nouvellesRelations` ; une relation existante jamais.
+  Sans ce délégué, le comportement actuel reste (`allowedRelations`
+  puis panneau interne).
+- **Boîte à outils en accordéon** : l'attribut `toolbox-accordeon` du
+  composant (option `toolboxAccordeon` de l'éditeur) replie tous les
+  groupes au chargement d'un modèle et n'en laisse qu'un seul ouvert
+  à la fois — en ouvrir un replie le précédent, replier celui qui est
+  ouvert laisse tout replié. Quand l'hôte renvoie les groupes, le
+  groupe ouvert le reste s'il existe encore (même id) ; disparu, tout
+  est replié, et un groupe nouveau arrive replié. Le filtre texte
+  garde son comportement. Sans le réglage, les groupes restent
+  indépendants et dépliés au chargement.
+- **Boîte à outils tenue à jour** : le contexte passé au délégué
+  `toolbox` porte, en plus de `pointDeVue` et `vueId`, les clés des
+  éléments retenus du modèle (`elements`) et celles des éléments
+  posés dans la vue courante (`elementsVue`), d'après l'état vivant
+  du dessin. Le composant redemande la boîte quand cet ensemble
+  change (pose, suppression, annuler/refaire, chargement, changement
+  de vue) ; une rafale de changements est regroupée en un seul appel
+  (anti-rebond d'environ 300 ms), et rien n'est redemandé quand les
+  clés n'ont pas bougé. `refreshToolbox()` (sur l'élément et la
+  façade) force le rafraîchissement immédiatement. Le filtre texte,
+  l'outil armé et l'état replié des groupes survivent au
+  rafraîchissement.
+- **Mise à jour d'un objet chargé** : l'hôte, seule source des
+  objets, transmet la version modifiée par `updateObject(objet)` (sur
+  l'élément `<urban-archimate>` et sur la façade). L'objet complet du
+  contrat remplace les données de l'objet de même `cle`, et le dessin
+  suit aussitôt dans toutes les vues (libellé, attributs et propriétés
+  tels que les règles les calculent), sans rechargement : vue
+  courante, sélection, zoom et position restent tels quels. La mise à
+  jour n'émet pas `changed` et ne change ni le modèle enregistré ni
+  le graphique (`save()` rend la même chose qu'avant) ; elle
+  fonctionne aussi en lecture seule. La méthode refuse, avec une
+  erreur qui nomme la clé et sans rien modifier : une clé inconnue ou
+  mal formée, un `type` différent de celui chargé, une `source` ou
+  une `cible` différentes pour une relation, et une mise à jour dont
+  les règles résolvent un autre type ArchiMate (par exemple une
+  jonction qui change de sorte) — recharger le modèle dans ce cas.
 - **Thème** : voir ci-dessous.
 
 ## Thème
