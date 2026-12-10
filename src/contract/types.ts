@@ -556,7 +556,7 @@ export interface SelectionEvent {
   elements: SelectionElement[];
 
   /** How many elements are selected (elements.length). */
-  nombre: number;
+  count: number;
 }
 
 /**

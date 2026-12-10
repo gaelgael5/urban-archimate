@@ -39,6 +39,9 @@ de ces objets. Il ne touche jamais au disque : c'est l'hôte qui lit et
   `select(cle)` en sélectionne un (et ouvre sa vue au besoin). Avec le
   délégué `search`, l'hôte reprend le résultat, par exemple pour
   filtrer sur les propriétés des objets reliés.
+- **Tout sélectionner** : Ctrl + A (⌘ A sur Mac) ou le menu du clic
+  droit du composant sélectionnent tous les objets de la vue affichée ;
+  `selectAll()` fait de même pour l'hôte.
 - Lecture seule, thème par variables CSS (`--ua-*`).
 
 ## Installation et utilisation
@@ -48,7 +51,7 @@ embarque le JS construit, les types TypeScript du contrat, le JSON
 Schema du modèle hydraté et les notices de licence.
 
 ```bash
-pip install urban-archimate==0.6.0
+pip install urban-archimate==0.7.0
 ```
 
 ```python

@@ -25,6 +25,8 @@ const editeur = document.getElementById('editeur') as UrbanArchimateElement;
 const choixModele = document.getElementById('choix-modele') as HTMLSelectElement;
 const lectureSeule = document.getElementById('lecture-seule') as HTMLInputElement;
 const boutonEnregistrer = document.getElementById('bouton-enregistrer')!;
+const boutonToutSelectionner = document.getElementById('bouton-tout-selectionner')!;
+const compteSelection = document.getElementById('compte-selection')!;
 const exports = document.getElementById('exports')!;
 const sorties = document.getElementById('sorties')!;
 const sortieModele = document.getElementById('sortie-modele')!;
@@ -113,6 +115,18 @@ editeur.getExportCapabilities().then((capacites) => {
 
     exports.appendChild(bouton);
   }
+});
+
+// tout sélectionner depuis l'hôte : le même geste que Ctrl + A (⌘ A sur
+// Mac) et que le menu du clic droit, dans la vue affichée
+boutonToutSelectionner.addEventListener('click', () => {
+  editeur.selectAll();
+});
+
+// l'événement selection porte toute la sélection et son nombre (count)
+editeur.addEventListener('selection', (event) => {
+  const { count } = (event as CustomEvent<{ count: number }>).detail;
+  compteSelection.textContent = `${ count } sélectionné${ count > 1 ? 's' : '' }`;
 });
 
 editeur.addEventListener('changed', () => {

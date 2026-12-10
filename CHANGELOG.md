@@ -3,6 +3,32 @@
 Versionnage sémantique. Le paquet est publié sur PyPI
 (`pip install urban-archimate==x.y.z`) à chaque étiquette `vx.y.z`.
 
+## 0.7.0 — 10 décembre 2026
+
+- **Tout sélectionner : Ctrl + A (Cmd + A sur macOS).** Quand le
+  dessin a le focus, sélectionne tous les objets de la vue affichée —
+  éléments, relations, notes et cadres ; rien des autres vues. Les
+  étiquettes des relations ne sont plus sélectionnées à part. Dans un
+  champ de texte, Ctrl + A garde son effet sur le texte. Marche
+  désormais aussi en lecture seule.
+- **Menu du clic droit.** Un clic droit sur le dessin ouvre le menu du
+  composant à la place de celui du navigateur, à l'endroit du clic et
+  toujours entièrement visible. Il propose « Tout sélectionner », avec
+  son raccourci. Clic droit sur un objet hors de la sélection : il
+  devient la sélection ; sur un objet sélectionné, la sélection reste.
+  Sur macOS, Ctrl + clic ouvre le menu et Cmd + clic ajoute toujours à
+  la sélection. Le menu se ferme par Échap, un clic ailleurs, le choix
+  d'une entrée ou un changement de vue. Il est prêt à recevoir d'autres
+  entrées (copier, coller).
+- **`selectAll()`**, sur l'élément et la façade : le même geste pour
+  un hôte qui le propose ailleurs. Rend le nombre d'objets
+  sélectionnés (`0`, sans événement, sur une vue vide).
+- **Rupture : le champ `nombre` de l'événement `selection` devient
+  `count`** (même valeur, `elements.length`). Remplacer
+  `event.detail.nombre` par `event.detail.count`.
+- Page de démonstration : bouton « Tout sélectionner » et nombre
+  d'objets sélectionnés.
+
 ## 0.6.0 — 6 décembre 2026
 
 - **Délégué `search` : l'hôte reprend la recherche.** Le composant ne

@@ -8,9 +8,12 @@ import ArchimateContextPadModule from '../../lib/features/context-pad/index.js';
 import CopyPasteModule from '../../lib/features/copy-paste/index.js';
 import ReplacePreviewModule from '../../lib/features/replace-preview/index.js';
 
+import { isMac } from 'diagram-js/lib/util/Mouse.js';
+
 import EditingModule from './editing-module.ts';
 import ImportCropModule from './import-crop-module.ts';
 import { makeResizablePanel } from './resize.ts';
+import { ContextMenu, type ContextMenuEntry } from './context-menu.ts';
 
 import {
   clampLargeur,
@@ -170,6 +173,7 @@ export class UrbanArchimateEditor {
   private _grid: PropertyGrid | null = null;
   private _gridEnabled = true;
   private _viewTabs: ViewTabs | null = null;
+  private _contextMenu: ContextMenu;
   private _canvasHost: HTMLElement;
   private _resizeObserver: ResizeObserver | null = null;
   private _armedTool: ArmedTool | null = null;
@@ -465,7 +469,7 @@ export class UrbanArchimateEditor {
         this._grid?.clear();
         this._emit('selection', {
           cle: undefined, viewElementId: undefined, kind: null,
-          elements: [], nombre: 0
+          elements: [], count: 0
         });
         return;
       }
@@ -475,8 +479,15 @@ export class UrbanArchimateEditor {
 
       this._showSelectionInGrid(premier.cle);
 
-      this._emit('selection', { ...premier, elements, nombre: elements.length });
+      this._emit('selection', { ...premier, elements, count: elements.length });
     });
+
+    this._contextMenu = new ContextMenu({
+      container: this._canvasHost,
+      restoreFocus: () => this._viewer.get('canvas').focus()
+    });
+
+    this._bindSelectAllGestures(eventBus);
 
     if (!this._readOnly) {
       eventBus.on('commandStack.changed', () => {
@@ -578,6 +589,9 @@ export class UrbanArchimateEditor {
     if (!vue || !view) {
       throw new Error(`vue inconnue : ${ vueId }`);
     }
+
+    // the menu acts on the displayed view: it does not outlive it
+    this._contextMenu.close();
 
     this._importing = true;
     try {
@@ -1561,6 +1575,126 @@ export class UrbanArchimateEditor {
   }
 
   /**
+   * Selects every object of the displayed view — elements,
+   * relationships, notes and frames; nothing of the other views — like
+   * Ctrl + A (Cmd + A on macOS) and the « Tout sélectionner » entry of
+   * the context menu. Emits `selection` once, like a click; the labels
+   * of the relationships are not counted apart. Returns how many
+   * objects are selected: 0, without any event, when the view is empty
+   * or no model is loaded. Works in read-only mode; the model and the
+   * drawing do not change.
+   */
+  selectAll(): number {
+    const elements = this._selectableElements();
+
+    if (!elements.length) {
+      return 0;
+    }
+
+    this._viewer.get('selection').select(elements);
+
+    return elements.length;
+  }
+
+  /** The objects of the displayed view a selection can hold. */
+  private _selectableElements(): any[] {
+    if (!this._hydrated || !this._built) {
+      return [];
+    }
+
+    // a relationship label belongs to its relationship
+    return viewElementsOf(this._viewer).filter((element) => !element.labelTarget);
+  }
+
+  /**
+   * Ctrl + A (Cmd + A on macOS) and the context menu of the drawing,
+   * in edit and read-only modes alike.
+   */
+  private _bindSelectAllGestures(eventBus: any): void {
+    const keyboard = this._viewer.get('keyboard', false);
+
+    // the keyboard only listens while the drawing has the focus: in a
+    // text field, Ctrl + A keeps selecting the text. Runs ahead of the
+    // inherited binding (priority 1000), which also selected labels.
+    keyboard?.addListener(2000, (context: any) => {
+      const event = context.keyEvent;
+
+      if (keyboard.isCmd(event) && keyboard.isKey([ 'a', 'A' ], event)) {
+        this.selectAll();
+
+        return true;
+      }
+    });
+
+    eventBus.on('element.contextmenu', (event: any) => {
+      this._openContextMenu(event);
+    });
+
+    // On macOS, Ctrl + click is a right click: some browsers also send
+    // the click, which must not select the element on its own (the
+    // context menu decides). Cmd + click keeps adding to the selection.
+    eventBus.on('element.click', 2000, (event: any) => {
+      const original = event.originalEvent;
+
+      if (isMac() && original && original.ctrlKey && !original.metaKey) {
+        event.stopPropagation();
+      }
+    });
+
+    // the menu floats over the drawing: it goes away when the drawing moves
+    eventBus.on('canvas.viewbox.changing', () => {
+      this._contextMenu.close();
+    });
+  }
+
+  /**
+   * Right click on the drawing: the component's menu instead of the
+   * browser's. On an element outside the selection, the element
+   * becomes the selection first; on a selected element, or on the
+   * background, the selection stays.
+   */
+  private _openContextMenu(event: any): void {
+    const original: MouseEvent | undefined = event.originalEvent;
+
+    if (!original) {
+      return;
+    }
+
+    original.preventDefault();
+
+    const canvas = this._viewer.get('canvas');
+    const selection = this._viewer.get('selection');
+
+    let target = event.element;
+
+    if (target && target.labelTarget) {
+      target = target.labelTarget;
+    }
+
+    if (target && target !== canvas.getRootElement() && !selection.isSelected(target)) {
+      selection.select(target);
+    }
+
+    this._contextMenu.open(
+      this._contextMenuEntries(), original.clientX, original.clientY);
+  }
+
+  /** Entries of the context menu, computed each time it opens. */
+  private _contextMenuEntries(): ContextMenuEntry[] {
+    return [
+      {
+        id: 'select-all',
+        label: 'Tout sélectionner',
+        shortcut: isMac() ? '⌘ A' : 'Ctrl + A',
+        disabled: !this._selectableElements().length,
+        run: () => {
+          this.selectAll();
+        }
+      }
+    ];
+  }
+
+  /**
    * Searches the objects (elements and relationships) placed in the
    * views of the model: those whose label — the name drawn on the
    * diagram, or the key of an object without name — contains the
@@ -1798,6 +1932,7 @@ export class UrbanArchimateEditor {
     this._toolbox?.destroy();
     this._grid?.destroy();
     this._viewTabs?.destroy();
+    this._contextMenu.destroy();
     this._listeners.clear();
   }
 

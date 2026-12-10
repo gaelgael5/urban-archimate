@@ -248,6 +248,16 @@ export class UrbanArchimateElement extends HTMLElement {
   }
 
   /**
+   * Selects every object of the displayed view, like Ctrl + A (see
+   * `UrbanArchimateEditor.selectAll`). Returns how many objects are
+   * selected: 0 when the view is empty, no model is loaded or the
+   * element was never put in the page.
+   */
+  selectAll(): number {
+    return this._editor ? this._editor.selectAll() : 0;
+  }
+
+  /**
    * Selects the object of the given key on the diagram (see
    * `UrbanArchimateEditor.select`). Resolves to false, changing
    * nothing, when no view places it, no model is loaded or the element

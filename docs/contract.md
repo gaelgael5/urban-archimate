@@ -130,6 +130,7 @@ The custom element carries the same contract as the
 | `fit(options?)` | centers the diagram at a readable zoom (see below) |
 | `search(texte)` | searches the objects of the diagram by name, or as the `search` delegate decides; returns a promise of `[{ cle, libelle }]` (see below) |
 | `select(cle)` | selects an object on the diagram; returns a promise of a boolean (see below) |
+| `selectAll()` | selects every object of the displayed view, like Ctrl + A; returns how many (see below) |
 | `editor` (property) | the underlying `UrbanArchimateEditor` facade |
 
 **Framing: `fit(options?)`.** Centers the drawing of the displayed
@@ -226,6 +227,17 @@ returns a promise: `true` when the object is selected, `false`,
 changing nothing, when no view places it, no model is loaded or the
 element is not in the page. A text or a key that is not a string
 rejects the promise with a `TypeError`.
+
+**Selecting all: `selectAll()`.** Does the same as Ctrl + A and as
+the « Tout sélectionner » entry of the right-click menu, for a host
+that offers the gesture elsewhere (a button, its own menu): selects
+every object of the displayed view — elements, relationships, notes
+and frames; nothing of the other views — and emits `selection` once,
+like a click. Relationship labels are not counted apart. The method
+returns how many objects are selected: `0`, without any event, on an
+empty view, with no model or on an element never put in the page. It
+changes neither the model nor the drawing and works in read-only
+mode.
 
 An element **never put in the page** can load a model: `loadModel`
 checks it (same refusals) and keeps it; it is drawn as soon as the
@@ -393,7 +405,7 @@ attributes. An empty optional value is not sent.
   `node`, `connection`, `note`, `cadre` (frame), or `null` when the
   selection is empty), the full list `elements` (one entry per
   selected element, in selection order, each with `cle` — absent for a
-  note or a frame —, `viewElementId` and `kind`), and `nombre`, the
+  note or a frame —, `viewElementId` and `kind`), and `count`, the
   number of selected elements (`elements.length`).
 - **Relationship labels**: a connection whose relationship has a name
   shows it at the middle of the line; no name, no label. The schema of
@@ -446,6 +458,28 @@ attributes. An empty optional value is not sent.
   on macOS) adds an element to the selection or removes it; Shift +
   drag on the background draws a lasso. The following gestures (move,
   remove from the view) apply to the whole selection.
+- **Select all**: Ctrl + A (Cmd + A on macOS), while the drawing has
+  the focus, selects every object of the **displayed view** —
+  elements, relationships, notes and frames; nothing of the other
+  views. Relationship labels are not counted apart. `selection` is
+  emitted once, with `count`. In a text field (label editing,
+  property grid, host field), Ctrl + A keeps its effect on the text.
+  Empty view: nothing, no event. Works in read-only mode too. The host
+  has the same gesture through the `selectAll()` method.
+- **Right-click menu**: a right click on the drawing (on the
+  background or on an object) opens the component's menu at the place
+  of the click, instead of the browser's; it stays fully inside the
+  window. It offers « Tout sélectionner » (select all), with its
+  shortcut written next to it (« Ctrl + A », « ⌘ A » on macOS); the
+  entry is greyed out on an empty view. Right click on an object
+  outside the selection: it becomes the selection before the menu
+  opens; on an already selected object, or on the background, the
+  selection stays. On macOS, Ctrl + click opens this menu and Cmd +
+  click still adds to the selection. The menu closes on Escape, on a
+  click elsewhere, when an entry is chosen, when the view changes or
+  the drawing moves; arrow keys move between entries. The small
+  context pad (connect, remove from the view) does not change. Works
+  in read-only mode too.
 - **Relationship creation delegated to the host**: with the optional
   `connect(cleSource, cleCible)` delegate, the connect gesture goes
   entirely to the host — the component opens no internal panel and
