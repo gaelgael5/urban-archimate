@@ -16,7 +16,11 @@
  *   a halo; hovering a relation (its line or one of its labels) previews
  *   the same, fainter;
  * - the labels of the single selected relation keep their resize
- *   handles (width set by hand).
+ *   handles (width set by hand);
+ * - dragging any part of a relation (a label, a segment or a bendpoint
+ *   of its line) ends like dragging an element: the relation becomes
+ *   the selection, unless it was already selected, in which case the
+ *   whole selection stays.
  *
  * Nothing here is a command: no undo step, no `changed`, nothing saved.
  * The highlight only lives in interaction graphics (outlines, halo) that
@@ -308,6 +312,29 @@ function UaLabelHighlight(
 
     if (relation && relation.waypoints) {
       unpreview();
+    }
+  });
+
+  // a label dragged while its relation was selected: the selection
+  // stays whole, as for an element dragged inside the selection
+  // (SelectionBehavior looks for the dragged shape itself in it)
+  eventBus.on('shape.move.end', 600, (event: any) => {
+    const shape = event.context && event.context.shape;
+    const previous = event.previousSelection;
+
+    if (isConnectionLabel(shape) && previous && previous.includes(shape.labelTarget)) {
+      previous.push(shape);
+    }
+  });
+
+  // reshaping a line (segment, bendpoint, reconnection) ends like a
+  // label drag: the relation becomes the selection
+  eventBus.on([ 'bendpoint.move.end', 'connectionSegment.move.end' ], LOW_PRIORITY, (event: any) => {
+    const connection = event.context && event.context.connection;
+    const previous = event.previousSelection || [];
+
+    if (connection && elementRegistry.get(connection.id) && !previous.includes(connection)) {
+      selection.select(connection);
     }
   });
 

@@ -56,7 +56,10 @@ Versionnage sémantique. Le paquet est publié sur PyPI
   (`--ua-accent`) et passent au premier plan, la ligne prend un halo ;
   le survol d'une relation en montre un aperçu plus discret. Glisser
   une étiquette la déplace toujours ; les étiquettes de la relation
-  sélectionnée gardent leurs poignées de largeur. Affichage seulement :
+  sélectionnée gardent leurs poignées de largeur. À la fin d'un
+  glisser, sur une étiquette comme sur le trait (segment, point de
+  cassure), la relation devient la sélection, comme un élément glissé
+  (si elle était déjà sélectionnée, toute la sélection reste). Affichage seulement :
   rien d'enregistré, aucun `changed`, rien à annuler, jamais dans les
   exports SVG et PNG. Marche en lecture seule, où un élément
   sélectionné prend désormais le même contour qu'en édition.

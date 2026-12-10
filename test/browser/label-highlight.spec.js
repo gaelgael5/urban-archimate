@@ -309,6 +309,72 @@ describe('étiquettes des relations reconnaissables (ticket ab9f348f)', () => {
     expect({ x: litteral.x, y: litteral.y }).toEqual(before[ 1 ]);
   });
 
+  it('glisser une étiquette d\'une relation déjà sélectionnée avec d\'autres : la sélection reste entière', async () => {
+    const element = await shown();
+    const diagram = diagramOf(element);
+    const dragging = diagram.get('dragging');
+    const litteral = labelsOf(element, 'REL-AB')[ 1 ];
+    const before = { x: litteral.x, y: litteral.y };
+
+    selectionOf(element).select([ nodeOf(element, 'EL-C'), lineOf(element, 'REL-AB') ]);
+    dragging.setOptions({ manual: true });
+
+    const box = gfxOf(element, litteral).getBoundingClientRect();
+    const at = (dx, dy, type = 'mousemove') => new MouseEvent(type, {
+      clientX: box.left + box.width / 2 + dx,
+      clientY: box.top + box.height / 2 + dy,
+      button: 0, bubbles: true, composed: true
+    });
+
+    gfxOf(element, litteral).dispatchEvent(at(0, 0, 'mousedown'));
+    dragging.move(at(20, 30));
+    dragging.move(at(40, 60));
+    dragging.end();
+
+    // l'étiquette seule a bougé ; l'élément reste où il était
+    expect(litteral.y).toBeGreaterThan(before.y);
+    expect(nodeOf(element, 'EL-C').x).toBe(800);
+    expect(selectionOf(element).get().map((shape) => shape.id).sort())
+      .toEqual([ lineOf(element, 'REL-AB').id, nodeOf(element, 'EL-C').id ].sort());
+  });
+
+  it('glisser le trait d\'une relation finit comme un glisser d\'étiquette : la relation est sélectionnée', async () => {
+    const element = await shown();
+    const diagram = diagramOf(element);
+    const dragging = diagram.get('dragging');
+    const canvas = diagram.get('canvas');
+    const line = lineOf(element, 'REL-BC');
+    const waypoints = line.waypoints.map((point) => ({ x: point.x, y: point.y }));
+
+    selectionOf(element).select(nodeOf(element, 'EL-A'));
+    dragging.setOptions({ manual: true });
+
+    // un point du trait, en coordonnées écran
+    const viewbox = canvas.viewbox();
+    const rect = canvas._svg.getBoundingClientRect();
+    const middle = {
+      x: (waypoints[ 0 ].x + waypoints[ 1 ].x) / 2,
+      y: (waypoints[ 0 ].y + waypoints[ 1 ].y) / 2
+    };
+    const at = (dx, dy, type = 'mousemove') => new MouseEvent(type, {
+      clientX: rect.left + (middle.x - viewbox.x) * viewbox.scale + dx,
+      clientY: rect.top + (middle.y - viewbox.y) * viewbox.scale + dy,
+      button: 0, bubbles: true, composed: true
+    });
+
+    // un point de cassure ajouté au milieu, tiré vers le bas
+    diagram.get('bendpointMove').start(at(0, 0, 'mousedown'), line, 1, true);
+    dragging.move(at(0, 30));
+    dragging.move(at(0, 60));
+    dragging.end();
+
+    expect(line.waypoints.length).toBe(waypoints.length + 1);
+    expect(selectionOf(element).get()).toEqual([ line ]);
+
+    diagram.get('commandStack').undo();
+    expect(line.waypoints.map((point) => ({ x: point.x, y: point.y }))).toEqual(waypoints);
+  });
+
   it('multi-sélection : les étiquettes de toutes les relations sélectionnées', async () => {
     const element = await shown({ build: twoLabelledRelations });
 

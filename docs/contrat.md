@@ -688,7 +688,10 @@ attributs de base. Une valeur facultative vide n'est pas envoyée.
   au premier plan ; la ligne prend un halo de la même couleur. Le
   survol d'une relation (sa ligne ou une de ses étiquettes) en montre
   un aperçu plus discret : contour pointillé, halo léger. Glisser une
-  étiquette la déplace toujours, seule. Quand une seule relation est
+  étiquette la déplace toujours, seule. À la fin d'un glisser, sur une
+  étiquette comme sur le trait (segment, point de cassure), la
+  relation devient la sélection, comme un élément glissé ; si elle
+  était déjà sélectionnée, toute la sélection reste. Quand une seule relation est
   sélectionnée, chacune de ses étiquettes garde ses poignées de
   largeur. Cette mise en avant n'est qu'un affichage : rien n'est
   enregistré, aucun `changed`, rien à annuler, et elle n'apparaît

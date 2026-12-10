@@ -673,7 +673,9 @@ attributes. An empty optional value is not sent.
   comes to the foreground; the line gets a halo of the same color.
   Hovering a relation (its line or one of its labels) shows a fainter
   preview: dashed outline, light halo. Dragging a label still moves
-  it, alone. When a single relation is selected, each of its labels
+  it, alone. At the end of a drag, on a label as on the line (segment,
+  bendpoint), the relation becomes the selection, like a dragged
+  element; if it was already selected, the whole selection stays. When a single relation is selected, each of its labels
   keeps its width handles. This highlight is display only: nothing is
   saved, no `changed`, nothing to undo, and it never shows in the SVG
   and PNG exports. It also works in read-only mode, where a selected
