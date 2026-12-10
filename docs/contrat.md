@@ -125,6 +125,7 @@ L'élément personnalisé porte le même contrat que la façade
 | `fit(options?)` | centre le diagramme à un zoom lisible (voir ci-dessous) |
 | `search(texte)` | cherche les objets du diagramme par leur nom, ou comme le décide le délégué `search` ; rend une promesse de `[{ cle, libelle }]` (voir ci-dessous) |
 | `select(cle)` | sélectionne un objet sur le diagramme ; rend une promesse de booléen (voir ci-dessous) |
+| `selectAll()` | sélectionne tous les objets de la vue affichée, comme Ctrl + A ; rend leur nombre (voir ci-dessous) |
 | `editor` (propriété) | la façade `UrbanArchimateEditor` sous-jacente |
 
 **Cadrer : `fit(options?)`.** Centre le dessin de la vue affichée sur
@@ -225,6 +226,17 @@ seule). Elle rend une promesse : `true` quand l'objet est sélectionné,
 modèle n'est chargé ou que l'élément n'est pas dans la page. Un texte
 ou une clé qui n'est pas une chaîne fait rejeter la promesse avec une
 `TypeError`.
+
+**Tout sélectionner : `selectAll()`.** Fait la même chose que Ctrl + A
+et que l'entrée « Tout sélectionner » du menu du clic droit, pour un
+hôte qui propose le geste ailleurs (bouton, menu à lui) : sélectionne
+tous les objets de la vue affichée — éléments, relations, notes et
+cadres ; rien des autres vues — et émet `selection` une fois, comme
+un clic. Les étiquettes des relations ne comptent pas à part. La
+méthode rend le nombre d'objets sélectionnés : `0`, sans événement,
+sur une vue vide, sans modèle ou sur un élément jamais mis dans la
+page. Elle ne modifie ni le modèle ni le dessin et marche en lecture
+seule.
 
 Un élément **jamais mis dans la page** peut charger un modèle :
 `loadModel` le vérifie (mêmes refus) et le garde ; il est dessiné dès
@@ -396,7 +408,7 @@ attributs de base. Une valeur facultative vide n'est pas envoyée.
   `null` quand la sélection est vide), la liste complète `elements`
   (une entrée par élément sélectionné, dans l'ordre de la sélection,
   chacune avec `cle` — absente pour une note ou un cadre —,
-  `viewElementId` et `kind`), et `nombre`, le nombre d'éléments
+  `viewElementId` et `kind`), et `count`, le nombre d'éléments
   sélectionnés (`elements.length`).
 - **Étiquettes des relations** : une connexion dont la relation a un
   nom l'affiche au milieu de la ligne ; pas de nom, pas d'étiquette.
@@ -454,6 +466,28 @@ attributs de base. Une valeur facultative vide n'est pas envoyée.
   macOS) ajoute un élément à la sélection ou l'en retire ; Maj +
   glisser sur le fond dessine un lasso. Les gestes qui suivent
   (déplacer, retirer de la vue) s'appliquent à toute la sélection.
+- **Tout sélectionner** : Ctrl + A (Cmd + A sur macOS), quand le
+  dessin a le focus, sélectionne tous les objets de la **vue
+  affichée** — éléments, relations, notes et cadres ; rien des autres
+  vues. Les étiquettes des relations ne comptent pas à part.
+  `selection` part une fois, avec `count`. Dans un champ de texte
+  (édition d'un libellé, grille de propriétés, champ de l'hôte),
+  Ctrl + A garde son effet sur le texte. Vue vide : rien, aucun
+  événement. Marche aussi en lecture seule. L'hôte a le même geste par
+  la méthode `selectAll()`.
+- **Menu du clic droit** : un clic droit sur le dessin (sur le fond
+  ou sur un objet) ouvre le menu du composant à l'endroit du clic, à
+  la place de celui du navigateur ; il reste entièrement dans la
+  fenêtre. Il propose « Tout sélectionner », avec le raccourci écrit
+  à côté (« Ctrl + A », « ⌘ A » sur macOS) ; l'entrée est grisée sur
+  une vue vide. Clic droit sur un objet hors de la sélection : il
+  devient la sélection avant l'ouverture du menu ; sur un objet déjà
+  sélectionné, ou sur le fond, la sélection reste. Sur macOS, Ctrl +
+  clic ouvre ce menu et Cmd + clic ajoute toujours à la sélection. Le
+  menu se ferme par Échap, par un clic ailleurs, par le choix d'une
+  entrée, quand la vue change ou que le dessin bouge ; les flèches
+  passent d'une entrée à l'autre. Le petit pavé contextuel (relier,
+  retirer de la vue) ne change pas. Marche aussi en lecture seule.
 - **Création de relation déléguée à l'hôte** : avec le délégué
   optionnel `connect(cleSource, cleCible)`, le geste de liaison part
   entièrement chez l'hôte — le composant n'ouvre plus aucun panneau

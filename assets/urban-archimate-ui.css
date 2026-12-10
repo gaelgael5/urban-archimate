@@ -400,6 +400,58 @@
   display: none;
 }
 
+/* --- context menu of the drawing ------------------------------------ */
+
+/* Floats over everything, at the place of the right click (the editor
+   keeps it inside the window). */
+.ua-context-menu {
+  position: fixed;
+  z-index: 1000;
+  display: flex;
+  flex-direction: column;
+  min-width: 200px;
+  padding: 4px;
+  border: 1px solid var(--ua-bordure-forte);
+  border-radius: var(--ua-rayon-sm);
+  background: var(--ua-fond-panneau);
+  box-shadow: var(--ua-ombre);
+  font-family: var(--ua-police);
+  font-size: 0.85rem;
+}
+
+.ua-context-menu-entry {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 24px;
+  padding: 6px 8px;
+  border: none;
+  border-radius: var(--ua-rayon-sm);
+  background: none;
+  color: var(--ua-texte);
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+.ua-context-menu-entry:hover:not(:disabled),
+.ua-context-menu-entry:focus-visible {
+  background: var(--ua-accent-fond);
+  color: var(--ua-accent-fond-texte);
+}
+
+.ua-context-menu-entry:disabled {
+  color: var(--ua-texte-secondaire);
+  cursor: default;
+  opacity: 0.6;
+}
+
+.ua-context-menu-shortcut {
+  font-family: var(--ua-police-mono);
+  font-size: 0.75rem;
+  color: var(--ua-texte-secondaire);
+}
+
 /* --- zoom controls --------------------------------------------------- */
 
 .ua-zoom {

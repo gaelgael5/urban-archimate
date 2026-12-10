@@ -325,6 +325,19 @@
       gap: 6px;
     }
 
+    .selection-zone {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+    }
+
+    .selection-compte {
+      min-width: 92px;
+      color: var(--muted);
+      font-family: var(--mono);
+      font-size: 12px;
+    }
+
     .exports-libelle {
       color: var(--muted);
       font-family: var(--mono);
@@ -372,6 +385,12 @@
           <input type="checkbox" id="lecture-seule">
           Lecture seule
         </label>
+
+        <span class="selection-zone">
+          <button class="btn" id="bouton-tout-selectionner" type="button"
+                  title="Le même geste que Ctrl + A (⌘ A sur Mac) ou le clic droit sur le dessin">Tout sélectionner</button>
+          <span class="selection-compte" id="compte-selection" aria-live="polite">0 sélectionné</span>
+        </span>
 
         <span class="exports" id="exports" role="group" aria-label="Exporter la vue ou le modèle">
           <span class="exports-libelle">exporter</span>

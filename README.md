@@ -38,6 +38,9 @@ files.
   `select(cle)` selects one (opening its view when needed). With the
   `search` delegate, the host takes over the result, e.g. to filter on
   the properties of related objects.
+- **Select all**: Ctrl + A (⌘ A on Mac) or the component's right-click
+  menu select every object of the displayed view; `selectAll()` does
+  the same for the host.
 - Read-only mode, theme through CSS variables (`--ua-*`).
 
 ## Install and use
@@ -47,7 +50,7 @@ ships the built JS, the TypeScript types of the contract, the JSON
 Schema of the hydrated model and the license notices.
 
 ```bash
-pip install urban-archimate==0.6.0
+pip install urban-archimate==0.7.0
 ```
 
 ```python

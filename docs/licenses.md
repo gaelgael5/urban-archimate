@@ -3,7 +3,7 @@
 > Version française : [licences.md](./licences.md)
 
 A summary of the licenses of urban-archimate and of everything it
-uses, up to date for version 0.6.0. It is an informative summary, not
+uses, up to date for version 0.7.0. It is an informative summary, not
 legal advice: when in doubt, the license texts prevail (`LICENSE`,
 `NOTICE` and `THIRD-PARTY-LICENSES.txt`).
 

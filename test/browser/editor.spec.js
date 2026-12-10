@@ -144,11 +144,11 @@ describe('UrbanArchimateEditor', () => {
       viewElementId: 'N1',
       kind: 'node',
       elements: [ { cle: 'APP-BOUTIQUE', viewElementId: 'N1', kind: 'node' } ],
-      nombre: 1
+      count: 1
     });
   });
 
-  it('une sélection multiple est signalée en entier, avec son nombre', async () => {
+  it('une sélection multiple est signalée en entier, avec son nombre (count)', async () => {
     editor = new UrbanArchimateEditor({ container });
     await editor.load(exampleYaml);
 
@@ -167,7 +167,7 @@ describe('UrbanArchimateEditor', () => {
     selection.select(connexion, true);
 
     const trois = selections.pop();
-    expect(trois.nombre).toBe(3);
+    expect(trois.count).toBe(3);
     expect(trois.elements.map((element) => element.kind)).toEqual(
       [ 'node', 'node', 'connection' ]);
     expect(trois.elements.every((element) => element.cle)).toBe(true);
@@ -178,7 +178,7 @@ describe('UrbanArchimateEditor', () => {
     // une note dans la sélection : nature note, sans clé
     selection.select(registry.get('n-VUE-COOPERATION-N4'), true);
     const avecNote = selections.pop();
-    expect(avecNote.nombre).toBe(4);
+    expect(avecNote.count).toBe(4);
     const entreeNote = avecNote.elements[ 3 ];
     expect(entreeNote.kind).toBe('note');
     expect(entreeNote.cle).toBeUndefined();
@@ -188,14 +188,14 @@ describe('UrbanArchimateEditor', () => {
     // retirer un élément de la sélection en émet une nouvelle à deux
     selection.deselect(registry.get('n-VUE-COOPERATION-N2'));
     const deux = selections.pop();
-    expect(deux.nombre).toBe(2);
+    expect(deux.count).toBe(2);
     expect(deux.elements.length).toBe(2);
 
     // clic dans le vide
     selection.select(null);
     expect(selections.pop()).toEqual({
       cle: undefined, viewElementId: undefined, kind: null,
-      elements: [], nombre: 0
+      elements: [], count: 0
     });
   });
 

@@ -390,7 +390,7 @@ describe('select(cle) — sélectionner un objet sur le diagramme', () => {
     expect(selected.map((shape) => shape.businessObject.hostNodeId).sort()).toEqual([ 'NA', 'NA2' ]);
 
     expect(events.map((event) => event.name)).toEqual([ 'selection' ]);
-    expect(events[ 0 ].detail).toMatchObject({ cle: 'EL-A', kind: 'node', nombre: 2 });
+    expect(events[ 0 ].detail).toMatchObject({ cle: 'EL-A', kind: 'node', count: 2 });
   });
 
   it('sélectionne une relation par sa connexion', async () => {
@@ -400,7 +400,7 @@ describe('select(cle) — sélectionner un objet sur le diagramme', () => {
     await expect(element.select('REL-AB')).resolves.toBe(true);
 
     expect(selectedOf(element).map((element) => element.businessObject.hostConnexionId)).toEqual([ 'C1' ]);
-    expect(events[ 0 ].detail).toMatchObject({ cle: 'REL-AB', kind: 'connection', nombre: 1 });
+    expect(events[ 0 ].detail).toMatchObject({ cle: 'REL-AB', kind: 'connection', count: 1 });
   });
 
   it('ouvre la première vue qui place l\'objet quand la vue affichée ne le place pas', async () => {
