@@ -596,7 +596,7 @@ attributs de base. Une valeur facultative vide n'est pas envoyée.
   glisser sur le fond dessine un lasso. Les gestes qui suivent
   (déplacer, retirer de la vue) s'appliquent à toute la sélection.
 - **Tout sélectionner** : Ctrl + A (Cmd + A sur macOS), quand le
-  dessin a le focus, sélectionne tous les objets de la **vue
+  focus est dans le composant, sélectionne tous les objets de la **vue
   affichée** — éléments, relations, notes et cadres ; rien des autres
   vues. Les étiquettes des relations ne comptent pas à part.
   `selection` part une fois, avec `count`. Dans un champ de texte
@@ -605,12 +605,20 @@ attributs de base. Une valeur facultative vide n'est pas envoyée.
   événement. Marche aussi en lecture seule. L'hôte a le même geste par
   la méthode `selectAll()`.
 - **Copier, coller** : Ctrl + C et Ctrl + V (Cmd + C, Cmd + V sur
-  macOS), quand le dessin a le focus, et les entrées « Copier » et
-  « Coller » du menu du clic droit ; voir `copy()` et `paste()`.
-  « Copier » est grisée sans sélection ; « Coller » est grisée quand
-  rien n'est copié et en lecture seule, et Ctrl + V n'y fait rien.
-  Copier marche en lecture seule. Dans un champ de texte, Ctrl + C et
-  Ctrl + V gardent leur effet sur le texte.
+  macOS), quand le focus est dans le composant, et les entrées
+  « Copier » et « Coller » du menu du clic droit ; voir `copy()` et
+  `paste()`. « Copier » est grisée sans sélection ; « Coller » est
+  grisée quand rien n'est copié et en lecture seule, et Ctrl + V n'y
+  fait rien. Copier marche en lecture seule. Dans un champ de texte,
+  Ctrl + C et Ctrl + V gardent leur effet sur le texte ; avec du texte
+  sélectionné, Ctrl + C copie ce texte.
+- **Focus** : le focus est dans le composant quand il est sur le
+  dessin ou sur l'un de ses boutons (onglets, boîte à outils, zoom).
+  Un clic dans le composant sur ce qui ne prend pas le focus (le nom
+  d'un onglet de vue, un fond de panneau) le donne au dessin : après
+  un changement d'onglet, Ctrl + V colle tout de suite, et Ctrl + Z
+  annule ce collage. Un clic ou un focus hors du composant n'y envoie
+  aucun raccourci.
 - **Menu du clic droit** : un clic droit sur le dessin (sur le fond
   ou sur un objet) ouvre le menu du composant à l'endroit du clic, à
   la place de celui du navigateur ; il reste entièrement dans la

@@ -583,8 +583,8 @@ attributes. An empty optional value is not sent.
   on macOS) adds an element to the selection or removes it; Shift +
   drag on the background draws a lasso. The following gestures (move,
   remove from the view) apply to the whole selection.
-- **Select all**: Ctrl + A (Cmd + A on macOS), while the drawing has
-  the focus, selects every object of the **displayed view** —
+- **Select all**: Ctrl + A (Cmd + A on macOS), while the focus is in
+  the component, selects every object of the **displayed view** —
   elements, relationships, notes and frames; nothing of the other
   views. Relationship labels are not counted apart. `selection` is
   emitted once, with `count`. In a text field (label editing,
@@ -592,12 +592,19 @@ attributes. An empty optional value is not sent.
   Empty view: nothing, no event. Works in read-only mode too. The host
   has the same gesture through the `selectAll()` method.
 - **Copy, paste**: Ctrl + C and Ctrl + V (Cmd + C, Cmd + V on macOS),
-  while the drawing has the focus, and the « Copier » and « Coller »
-  entries of the right-click menu; see `copy()` and `paste()`.
-  « Copier » is greyed out without a selection; « Coller » is greyed
-  out when nothing was copied and in read-only mode, where Ctrl + V
-  does nothing. Copy works in read-only mode. In a text field, Ctrl +
-  C and Ctrl + V keep their effect on the text.
+  while the focus is in the component, and the « Copier » and
+  « Coller » entries of the right-click menu; see `copy()` and
+  `paste()`. « Copier » is greyed out without a selection; « Coller »
+  is greyed out when nothing was copied and in read-only mode, where
+  Ctrl + V does nothing. Copy works in read-only mode. In a text
+  field, Ctrl + C and Ctrl + V keep their effect on the text; with
+  text selected, Ctrl + C copies that text.
+- **Focus**: the focus is in the component when it is on the drawing
+  or on one of its buttons (tabs, toolbox, zoom). A click in the
+  component on something that takes no focus (the name of a view tab,
+  a panel background) gives it to the drawing: after a tab change,
+  Ctrl + V pastes right away, and Ctrl + Z undoes that paste. A click
+  or a focus outside the component sends it no shortcut.
 - **Right-click menu**: a right click on the drawing (on the
   background or on an object) opens the component's menu at the place
   of the click, instead of the browser's; it stays fully inside the
