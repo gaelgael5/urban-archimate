@@ -363,6 +363,38 @@
     .site-footer a {
       color: inherit;
     }
+
+    /* La fenêtre de choix d'un objet (« Rattacher à un objet »). */
+    .choix-objet {
+      min-width: 320px;
+      border: 1px solid var(--border-strong);
+      border-radius: var(--radius);
+      background: var(--panel);
+      color: var(--text);
+      box-shadow: var(--shadow);
+      padding: 16px;
+    }
+
+    .choix-objet::backdrop {
+      background: rgba(13, 28, 38, 0.3);
+    }
+
+    .choix-objet-intro {
+      margin: 8px 0 12px;
+      font-size: 0.875rem;
+      color: var(--muted);
+    }
+
+    .choix-objet .select {
+      width: 100%;
+    }
+
+    .choix-objet-boutons {
+      display: flex;
+      justify-content: flex-end;
+      gap: 8px;
+      margin-top: 16px;
+    }
   </style>
 </head>
 <body>
@@ -438,6 +470,19 @@
     <a href="./THIRD-PARTY-LICENSES.txt">licences tierces / third-party licenses</a> ·
     ArchiMate® est une marque déposée de The Open Group.
   </footer>
+
+  <!-- « Rattacher à un objet » : la fenêtre de choix de l'hôte -->
+  <dialog class="choix-objet" id="choix-objet" aria-labelledby="choix-objet-titre">
+    <form method="dialog">
+      <h2 class="panel-label" id="choix-objet-titre">Rattacher à un objet</h2>
+      <p class="choix-objet-intro" id="choix-objet-intro"></p>
+      <select class="select" id="choix-objet-liste" aria-label="Objet"></select>
+      <div class="choix-objet-boutons">
+        <button class="btn" type="submit" value="annuler">Annuler</button>
+        <button class="btn btn-primary" type="submit" value="ok" id="choix-objet-ok">Rattacher</button>
+      </div>
+    </form>
+  </dialog>
 
   <script type="module" src="./main.ts"></script>
 </body>

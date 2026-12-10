@@ -170,14 +170,27 @@
         "element": { "$ref": "#/$defs/cle" },
         "note": { "type": "string" },
         "cadre": { "type": "string" },
+        "generique": { "$ref": "#/$defs/generique" },
         "enfants": { "type": "array", "items": { "$ref": "#/$defs/noeud" } }
       },
       "required": [ "id" ],
       "oneOf": [
         { "required": [ "element" ] },
         { "required": [ "note" ] },
-        { "required": [ "cadre" ] }
+        { "required": [ "cadre" ] },
+        { "required": [ "generique" ] }
       ],
+      "additionalProperties": false
+    },
+    "generique": {
+      "description": "Élément ou lien de maquette : dessiné avec un type, rattaché à aucun objet de l'hôte.",
+      "type": "object",
+      "properties": {
+        "type": { "type": "string", "minLength": 1 },
+        "archimate": { "type": "string", "minLength": 1 },
+        "nom": { "type": "string" }
+      },
+      "required": [ "type", "archimate" ],
       "additionalProperties": false
     },
     "connexion": {
@@ -185,10 +198,15 @@
       "properties": {
         "id": { "type": "string", "minLength": 1 },
         "relationship": { "$ref": "#/$defs/cle" },
+        "generique": { "$ref": "#/$defs/generique" },
         "de": { "type": "string", "minLength": 1 },
         "vers": { "type": "string", "minLength": 1 }
       },
-      "required": [ "id", "relationship", "de", "vers" ],
+      "required": [ "id", "de", "vers" ],
+      "oneOf": [
+        { "required": [ "relationship" ] },
+        { "required": [ "generique" ] }
+      ],
       "additionalProperties": false
     },
     "graphique": {

@@ -41,8 +41,8 @@ elements: [ APP-BOUTIQUE, OBJ-COMMANDE ]        # retained keys
 relationships: [ REL-BOUTIQUE-ECRIT-COMMANDE ]
 vues:
   - id: VUE-COOPERATION
-    noeuds: [ … ]             # nodes (own id, object key), nesting, notes, frames
-    connexions: [ … ]
+    noeuds: [ … ]             # nodes (own id, object key), nesting, notes, frames, generic elements
+    connexions: [ … ]         # placed relationships, links drawn only
 ```
 
 - The **type** of an object is a host type; its schema (`types`) gives
@@ -68,7 +68,11 @@ entries each name the faulty element. Checks on load:
    to an unknown node;
 4. a document none of whose objects is retained;
 5. a graphics entry with no matching node or connection (**ignored
-   and reported** as a warning, without refusal).
+   and reported** as a warning, without refusal);
+6. a relationship placed on a generic element
+   (`connexion-relation-generique`), or a link drawn only that touches
+   a note or a frame (`connexion-generique-extremite`) — see "Generic
+   elements (mock-up)".
 
 ## Delegates (functions provided by the host)
 
@@ -80,6 +84,8 @@ interface Delegates {
   connect?(cleSource, cleCible): ConnectResult | null | Promise<ConnectResult | null>;
   search?(texte: string, candidats: SearchCandidate[]): ObjectKey[] | Promise<ObjectKey[]>;
   paste?(keys: ObjectKey[], context: { pointDeVue?, vueId?, elements?, elementsVue? }): PasteResult | Promise<PasteResult>;
+  allowedGenericRelations?(source: LinkEnd, cible: LinkEnd): AllowedRelationType[] | Promise<AllowedRelationType[]>;
+  attach?(generique: Generic, context: { pointDeVue?, vueId?, elements?, elementsVue? }): DropResult | null | Promise<DropResult | null>;
 }
 ```
 
@@ -105,6 +111,10 @@ interface Delegates {
 - **`paste`** (optional): decides what a paste places in the target
   view (viewpoint, deleted objects) and gives their current data; see
   "Paste controlled by the host" below.
+- **`allowedGenericRelations`** and **`attach`** (optional): the
+  allowed relationships of a link drawn with a generic element, and
+  the choice of the object that replaces a generic element; see
+  "Generic elements (mock-up)" below.
 
 The component never makes up what a delegate should have answered: a
 missing delegate disables the matching interaction. The optional
@@ -140,6 +150,8 @@ The custom element carries the same contract as the
 | `copy()` | keeps the selection for a paste, like Ctrl + C; returns how many objects were copied (see below) |
 | `paste(position?)` | pastes what was copied into the displayed view, like Ctrl + V; returns a promise of the report (see below) |
 | `canPaste()` | tells whether `paste()` would paste (to grey out a host button) |
+| `attachGeneric(nodeId)` | "Rattacher à un objet" (attach to an object) on a generic element; resolves to a boolean (see "Generic elements") |
+| `associateLink(connectionId)` | "Associer à une relation" (associate with a relationship) on a link drawn only (see "Generic elements") |
 | `editor` (property) | the underlying `UrbanArchimateEditor` facade |
 
 **Framing: `fit(options?)`.** Centers the drawing of the displayed
@@ -279,8 +291,9 @@ keys), never duplicates: the component creates no host object.
   - An element already in the view is not placed a second time: the
     pasted relationships connect to it. A relationship is placed only
     when both its ends are in the view after the paste; otherwise it
-    is left aside. Notes and frames are pasted as new ones, with their
-    text.
+    is left aside. Notes, frames and generic elements are pasted as
+    new ones, with their text; a link drawn only is, when both its
+    ends are copied.
   - Pasted relationships are existing ones: never in
     `nouvellesRelations`. `save()` returns the new nodes in the
     graphics of the view, with no duplicate id.
@@ -294,6 +307,7 @@ keys), never duplicates: the component creates no host object.
       placed: ObjectKey[];         // elements and relationships placed
       notes: number;               // notes pasted
       frames: number;              // frames pasted
+      generics: number;            // generic elements and links drawn only pasted
       alreadyInView: ObjectKey[];  // already in the view: not placed again
       refused: PasteIssue[];       // refused by the host
       skipped: PasteIssue[];       // left aside by the component
@@ -381,6 +395,75 @@ The Python module serves the element and its files at the chosen
 path: `urban-archimate.js`, the TypeScript types (`types/`), the JSON
 Schema, and the licenses (`LICENSE`, `NOTICE`,
 `THIRD-PARTY-LICENSES.txt`; see [licenses.md](./licenses.md)).
+
+## Generic elements (mock-up)
+
+A **generic element** is a typed box attached to **no object** of the
+host: it is used to mock up a view before the real objects exist. A
+**link drawn only** is a connection with no relationship behind it: a
+relationship type and an optional label. Like notes and frames, they
+only exist in the view: never in `elements`, `relationships`,
+`documents` or `nouvellesRelations`.
+
+```yaml
+vues:
+  - id: VUE-PARCOURS
+    noeuds:
+      - { id: NA, element: PRC-PRISE-COMMANDE }
+      - id: NG
+        generique: { type: processus-de-vente, archimate: BusinessProcess, nom: Évaluer la demande }
+    connexions:
+      - id: CG
+        de: NA
+        vers: NG
+        generique: { type: declenchement, archimate: Triggering, nom: puis }
+```
+
+- `generique.type` is the host type (the one the object would have),
+  `generique.archimate` the ArchiMate type drawn, `generique.nom` the
+  name shown (optional). A node carries exactly one of `element`,
+  `note`, `cadre`, `generique`; a connection exactly one of
+  `relationship`, `generique`. A model without generic elements loads
+  and saves as before.
+- A generic element nests and contains other elements like a real
+  one. A relationship (`relationship`) cannot touch a generic element;
+  a link drawn only does not touch a note or a frame.
+- **Toolbox**: a tool that carries `generique: { type, archimate }`
+  places a generic element of that type, named after the tool's
+  `libelle`, **without calling** `drop` (its `cle` only identifies
+  it). The host decides whether to offer these tools (for instance a
+  "Maquette" group, one per type). The name is changed by double
+  click, like a note.
+- **Recognizable**: dashed outline and a "maquette" mark at the bottom
+  right, in the drawing as in the SVG and PNG exports, in the theme
+  colors (`--ua-notation-relation` for the mark).
+- **Connect**: when at least one end is generic, the component calls
+  `allowedGenericRelations(source, cible)` — each end is a `LinkEnd`
+  `{ type, archimate, cle? }` (the `cle` only for an object) — then has
+  the relationship type and an optional label chosen in the grid.
+  Without this delegate, a generic element cannot be connected
+  (message).
+- **Attach to an object**: the grid of a generic element offers
+  "Rattacher à un objet" (also `attachGeneric(nodeId)`). The component
+  calls `attach(generique, context)`; the host has the object chosen
+  in its own dialog and returns it like a drop (`DropResult`), or
+  `null` to cancel. The object takes the place of the generic element
+  — same node, same place, same size; its links and children stay.
+  Refused, changing nothing, when the object is drawn as another
+  ArchiMate type. Without this delegate, the button is greyed out.
+- **Associate a link with a relationship**: on a link drawn only whose
+  two ends are objects, the grid offers "Associer à une relation"
+  (also `associateLink(connectionId)`): the usual connect window opens
+  (`connect` delegate, or the new relationship form with
+  `allowedRelations`); the chosen relationship replaces the link, with
+  its path. A new relationship goes to `nouvellesRelations` like any
+  drawn one.
+- **Undo / redo** covers placing, renaming, drawing, attaching and
+  associating (one step each).
+- **Exports**: Mermaid and PlantUML show a generic element as an
+  element of its type marked "maquette"; the Open Group exchange gives
+  it an element of its type carrying the `maquette` property (`true`).
+  A link drawn only is exported as a relationship of its type.
 
 ## Exports (urban-* standard)
 
@@ -530,8 +613,9 @@ attributes. An empty optional value is not sent.
   `node`, `connection`, `note`, `cadre` (frame), or `null` when the
   selection is empty), the full list `elements` (one entry per
   selected element, in selection order, each with `cle` — absent for a
-  note or a frame —, `viewElementId` and `kind`), and `count`, the
-  number of selected elements (`elements.length`).
+  note, a frame or a generic element —, `viewElementId`, `kind`, and
+  `generique: true` for a generic element or a link drawn only), and
+  `count`, the number of selected elements (`elements.length`).
 - **Relationship labels**: a connection whose relationship has a name
   shows it at the middle of the line; no name, no label. The schema of
   a relationship type can carry **`x-etiquettes`**, an ordered list
@@ -578,6 +662,24 @@ attributes. An empty optional value is not sent.
   non-numeric margin, empty `fond`, non-numeric `largeur`) counts as
   absent, and an out-of-range `largeur` is clamped into range, without
   refusing the model: checking the values is the host's job.
+
+  **Recognizing the labels of a relation.** A relation label is never
+  selected on its own: selecting it (click, Ctrl + click, Shift +
+  click, lasso, end of a drag) selects its relation, like a click on
+  the line, even when the label was moved far from its line. The
+  property grid and the `selection` event therefore give the relation
+  (`kind: 'connection'`). Every label of the selected relations, and
+  only those, takes the selection outline (color `--ua-accent`) and
+  comes to the foreground; the line gets a halo of the same color.
+  Hovering a relation (its line or one of its labels) shows a fainter
+  preview: dashed outline, light halo. Dragging a label still moves
+  it, alone. At the end of a drag, on a label as on the line (segment,
+  bendpoint), the relation becomes the selection, like a dragged
+  element; if it was already selected, the whole selection stays. When a single relation is selected, each of its labels
+  keeps its width handles. This highlight is display only: nothing is
+  saved, no `changed`, nothing to undo, and it never shows in the SVG
+  and PNG exports. It also works in read-only mode, where a selected
+  element now gets the same outline as in edit mode.
 
 - **Multiple selection**: Shift + click or Ctrl + click (Cmd + click
   on macOS) adds an element to the selection or removes it; Shift +

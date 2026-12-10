@@ -65,10 +65,12 @@ UaContextPadProvider.prototype.getContextPadEntries = function(element: any) {
 
   const businessObject = element.businessObject || {};
 
-  const isHostNode = businessObject.hostKey !== undefined &&
+  // an object of the host, or a generic element (mock-up)
+  const isLinkableNode = (businessObject.hostKey !== undefined ||
+    businessObject.hostGeneric !== undefined) &&
     businessObject.hostConnexionId === undefined;
 
-  if (isHostNode) {
+  if (isLinkableNode) {
     entries[ 'connect' ] = {
       group: 'edit',
       className: 'ua-pad-relier',
@@ -95,7 +97,8 @@ UaContextPadProvider.prototype.getContextPadEntries = function(element: any) {
 };
 
 /**
- * Intercepts the end of the connect gesture between two host objects:
+ * Intercepts the end of the connect gesture between two host objects (or
+ * generic elements):
  * the default behavior (free relation creation) is preempted and the
  * request is handed to the editor facade, which asks the host.
  */
@@ -112,15 +115,16 @@ function UaConnectBehavior(this: any, eventBus: any) {
       return;
     }
 
-    const sourceKey = source.businessObject && source.businessObject.hostKey;
-    const targetKey = target.businessObject && target.businessObject.hostKey;
+    // an object of the host or a generic element, at each end
+    const isLinkableNode = (shape: any) => {
+      const businessObject = shape.businessObject;
 
-    const sourceIsNode = sourceKey !== undefined &&
-      source.businessObject.hostConnexionId === undefined;
-    const targetIsNode = targetKey !== undefined &&
-      target.businessObject.hostConnexionId === undefined;
+      return !!businessObject &&
+        (businessObject.hostKey !== undefined || businessObject.hostGeneric !== undefined) &&
+        businessObject.hostConnexionId === undefined;
+    };
 
-    if (sourceIsNode && targetIsNode && this._handler) {
+    if (isLinkableNode(source) && isLinkableNode(target) && this._handler) {
       this._handler(source, target);
 
       // preempt the default free connection creation
@@ -159,8 +163,10 @@ UaReconnectRule.prototype.init = function(this: any) {
       return;
     }
 
-    // a host relation keeps its two objects
-    if (connection.businessObject.hostKey !== undefined) {
+    // a host relation keeps its two objects; a link drawn only too (its
+    // type was allowed for these two ends)
+    if (connection.businessObject.hostKey !== undefined ||
+        connection.businessObject.hostGeneric !== undefined) {
       const sameSource = connection.source &&
         source &&
         connection.source.businessObject === source.businessObject;

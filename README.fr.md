@@ -29,7 +29,9 @@ de ces objets. Il ne touche jamais au disque : c'est l'hôte qui lit et
 - **Grille de propriétés** pilotée par le schéma du type (ou masquée,
   pour que l'hôte branche la sienne).
 - **Plusieurs vues** par modèle, avec des onglets ; **étiquettes des
-  relations** configurables (valeurs, couleurs, fond, marges, largeur).
+  relations** configurables (valeurs, couleurs, fond, marges, largeur),
+  reconnaissables : cliquer une étiquette sélectionne sa relation, et
+  la relation sélectionnée met toutes ses étiquettes en évidence.
 - **Exports faits par le composant** (standard d'export urban-*) : SVG
   et PNG d'une vue, Mermaid et PlantUML d'une vue, format d'échange
   Open Group (XSD 3.1) du modèle — même quand le composant est masqué
@@ -51,6 +53,13 @@ de ces objets. Il ne touche jamais au disque : c'est l'hôte qui lit et
   en donne les données actuelles. **Sans lui, le collage ne pose que
   les objets déjà chargés dans le modèle, sans contrôle de point de
   vue.**
+- **Éléments génériques (maquette)** : une boîte typée rattachée à
+  aucun objet, en pointillés et marquée « maquette » (aussi dans les
+  exports d'image), pour dessiner une vue avant que les vrais objets
+  existent ; des liens dessinés seulement entre eux. Plus tard, la
+  grille rattache un élément générique à un objet choisi par l'hôte
+  (même place, ses liens restent) et associe un lien dessiné à une
+  vraie relation.
 - Lecture seule, thème par variables CSS (`--ua-*`).
 
 ## Installation et utilisation
@@ -60,7 +69,7 @@ embarque le JS construit, les types TypeScript du contrat, le JSON
 Schema du modèle hydraté et les notices de licence.
 
 ```bash
-pip install urban-archimate==0.8.0
+pip install urban-archimate==0.9.0
 ```
 
 ```python

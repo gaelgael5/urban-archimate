@@ -1,8 +1,10 @@
 /**
  * The demonstration page: a static host (online shop domain) for the
  * `<urban-archimate>` component. It hydrates a model, provides the
- * toolbox, answers the drop delegate, and shows what the component
- * returns at save time (model without data, graphics, new relations).
+ * toolbox, answers the drop delegate (and the others, see hote.ts),
+ * chooses the object of a generic element in its own dialog, and shows
+ * what the component returns at save time (model without data,
+ * graphics, new relations).
  */
 
 // Polices de l'identité, embarquées (aucun appel externe), comme dans Ossie.
@@ -19,7 +21,7 @@ import { register, type UrbanArchimateElement } from '../src/index.ts';
 
 register();
 
-import { MODELES, hydrate, delegates } from './hote.ts';
+import { MODELES, hydrate, delegates, type ObjectChooser } from './hote.ts';
 
 const editeur = document.getElementById('editeur') as UrbanArchimateElement;
 const choixModele = document.getElementById('choix-modele') as HTMLSelectElement;
@@ -34,6 +36,37 @@ const sorties = document.getElementById('sorties')!;
 const sortieModele = document.getElementById('sortie-modele')!;
 const sortieGraphique = document.getElementById('sortie-graphique')!;
 const sortieRelations = document.getElementById('sortie-relations')!;
+const choixObjet = document.getElementById('choix-objet') as HTMLDialogElement;
+const choixObjetIntro = document.getElementById('choix-objet-intro')!;
+const choixObjetListe = document.getElementById('choix-objet-liste') as HTMLSelectElement;
+const choixObjetOk = document.getElementById('choix-objet-ok') as HTMLButtonElement;
+
+// « Rattacher à un objet » : la page fait choisir un objet du type de
+// l'élément générique, dans sa propre fenêtre (le composant n'en ouvre pas)
+const choisirObjet: ObjectChooser = (generique, candidats) => new Promise((resolve) => {
+  choixObjetIntro.textContent = candidats.length
+    ? `L'objet qui remplace « ${ generique.nom || generique.type } » :`
+    : `Aucun objet de type « ${ generique.type } » dans l'espace.`;
+
+  choixObjetListe.innerHTML = '';
+
+  for (const objet of candidats) {
+    const option = document.createElement('option');
+    option.value = objet.cle;
+    option.textContent = objet.nom ? `${ objet.nom } (${ objet.cle })` : objet.cle;
+    choixObjetListe.appendChild(option);
+  }
+
+  choixObjetListe.disabled = !candidats.length;
+  choixObjetOk.disabled = !candidats.length;
+
+  choixObjet.addEventListener('close', () => {
+    resolve(choixObjet.returnValue === 'ok' ? choixObjetListe.value : null);
+  }, { once: true });
+
+  choixObjet.returnValue = '';
+  choixObjet.showModal();
+});
 
 for (const chemin of MODELES) {
   const option = document.createElement('option');
@@ -45,7 +78,7 @@ for (const chemin of MODELES) {
 async function charger(): Promise<void> {
   sorties.classList.remove('visible');
 
-  editeur.delegates = delegates();
+  editeur.delegates = delegates(choisirObjet);
 
   const hydrated = hydrate(choixModele.value);
   await editeur.loadModel(hydrated);

@@ -8,6 +8,7 @@
  */
 
 import type {
+  Generic,
   HydratedModel,
   Model,
   ModelView,
@@ -43,7 +44,9 @@ export function snapshotOf(hydrated: HydratedModel): LoadSnapshot {
     collect(vue.noeuds);
 
     for (const connexion of vue.connexions || []) {
-      placedRelationships.add(connexion.relationship);
+      if (connexion.relationship !== undefined) {
+        placedRelationships.add(connexion.relationship);
+      }
     }
   }
 
@@ -59,6 +62,22 @@ interface DerivedViews {
   vues: ModelView[];
   placedElements: Set<string>;
   placedRelationships: Set<string>;
+}
+
+/** The document form of a generic element or link: name from its concept. */
+function genericOf(
+    generic: { type: string, archimate: string },
+    concept: any
+): Generic {
+
+  const result: Generic = { type: generic.type, archimate: generic.archimate };
+  const nom = concept && concept.name;
+
+  if (nom) {
+    result.nom = nom;
+  }
+
+  return result;
 }
 
 /** Rebuilds the views (document form) from the live moddle views. */
@@ -93,6 +112,8 @@ export function deriveViews(
       if (bo.hostKey) {
         noeud.element = bo.hostKey;
         placedElements.add(bo.hostKey);
+      } else if (bo.hostGeneric) {
+        noeud.generique = genericOf(bo.hostGeneric, bo.elementRef);
       } else if (bo.type === 'Container') {
         noeud.cadre = bo.label || '';
       } else {
@@ -114,6 +135,17 @@ export function deriveViews(
         const target = viewElement.target;
 
         if (!source || !target) {
+          continue;
+        }
+
+        if (viewElement.hostGeneric) {
+          connexions.push({
+            id: viewElement.hostConnexionId,
+            generique: genericOf(viewElement.hostGeneric, viewElement.relationshipRef),
+            de: source.hostNodeId,
+            vers: target.hostNodeId
+          });
+
           continue;
         }
 

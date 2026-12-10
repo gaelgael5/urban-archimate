@@ -109,10 +109,12 @@ export function validateHydratedModel(
   // unknown node
   for (const vue of vues) {
     const nodeIds = new Set<string>();
+    const nodesById = new Map<string, ViewNode>();
 
     const collectNodes = (noeuds: ViewNode[] | undefined) => {
       for (const noeud of noeuds || []) {
         nodeIds.add(noeud.id);
+        nodesById.set(noeud.id, noeud);
         collectNodes(noeud.enfants);
       }
     };
@@ -133,7 +135,30 @@ export function validateHydratedModel(
     checkNodes(vue.noeuds);
 
     for (const connexion of vue.connexions || []) {
-      if (!relationships.includes(connexion.relationship)) {
+      const ends = [ connexion.de, connexion.vers ]
+        .map((id) => nodesById.get(id))
+        .filter((noeud): noeud is ViewNode => !!noeud);
+
+      if (connexion.generique) {
+        // a link drawn only joins two elements, generic or not
+        if (ends.some((noeud) => !noeud.element && !noeud.generique)) {
+          errors.push({
+            code: 'connexion-generique-extremite',
+            message: `le lien dessiné « ${ connexion.id } » de la vue « ${ vue.id } » doit relier deux éléments (ni note ni cadre)`,
+            element: connexion.id
+          });
+        }
+      } else if (ends.some((noeud) => noeud.generique)) {
+        // a relation joins two objects: a generic element has none
+        errors.push({
+          code: 'connexion-relation-generique',
+          message: `la connexion « ${ connexion.id } » de la vue « ${ vue.id } » place la relation « ${ connexion.relationship } » sur un élément générique : seul un lien dessiné peut le relier`,
+          element: connexion.id
+        });
+      }
+
+      if (connexion.relationship !== undefined &&
+          !relationships.includes(connexion.relationship)) {
         errors.push({
           code: 'connexion-cle-non-retenue',
           message: `la connexion « ${ connexion.id } » de la vue « ${ vue.id } » désigne « ${ connexion.relationship } », qui n'est pas retenu`,

@@ -8,6 +8,8 @@ import type {
 import {
   applyRules,
   archimateIdOf,
+  GENERIC_PROPERTY,
+  genericIdOf,
   type ArchimateModelIR
 } from '../rules/engine.ts';
 
@@ -22,7 +24,7 @@ const NS_XSI = 'http://www.w3.org/2001/XMLSchema-instance';
  * what the rules produce, valid against the official schema.
  */
 export function exportExchange(model: HydratedModel): string {
-  const ir = applyRules(model);
+  const ir = withGenerics(applyRules(model), model);
 
   const out: string[] = [];
   const write = (line: string) => out.push(line);
@@ -48,6 +50,74 @@ export function exportExchange(model: HydratedModel): string {
   write('</model>');
 
   return out.join('\n') + '\n';
+}
+
+/**
+ * Adds the generic elements and the links drawn only of every view:
+ * one concept each, of its ArchiMate type, marked by the « maquette »
+ * property (true).
+ */
+function withGenerics(ir: ArchimateModelIR, model: HydratedModel): ArchimateModelIR {
+  const marque = [ { definition: GENERIC_PROPERTY.id, value: 'true' } ];
+  const elements = [ ...ir.elements ];
+  const relationships = [ ...ir.relationships ];
+
+  for (const vue of model.vues || []) {
+    const conceptOf = new Map<string, string>();
+
+    const walk = (noeuds: ViewNode[] | undefined) => {
+      for (const noeud of noeuds || []) {
+        if (noeud.element) {
+          conceptOf.set(noeud.id, archimateIdOf(noeud.element));
+        } else if (noeud.generique) {
+          const id = genericIdOf(vue.id, noeud.id);
+
+          conceptOf.set(noeud.id, id);
+          elements.push({
+            id,
+            cle: '',
+            archimateType: noeud.generique.archimate,
+            name: noeud.generique.nom || '',
+            properties: marque
+          });
+        }
+
+        walk(noeud.enfants);
+      }
+    };
+
+    walk(vue.noeuds);
+
+    for (const connexion of vue.connexions || []) {
+      const source = conceptOf.get(connexion.de);
+      const target = conceptOf.get(connexion.vers);
+
+      if (connexion.generique && source && target) {
+        relationships.push({
+          id: genericIdOf(vue.id, connexion.id),
+          cle: '',
+          archimateType: connexion.generique.archimate,
+          name: connexion.generique.nom || '',
+          source,
+          target,
+          attributes: {},
+          properties: marque
+        });
+      }
+    }
+  }
+
+  if (elements.length === ir.elements.length &&
+      relationships.length === ir.relationships.length) {
+    return ir;
+  }
+
+  return {
+    ...ir,
+    elements,
+    relationships,
+    propertyDefinitions: [ ...ir.propertyDefinitions, { ...GENERIC_PROPERTY } ]
+  };
 }
 
 function writeElements(write: (line: string) => void, ir: ArchimateModelIR): void {
@@ -217,10 +287,14 @@ function writeView(
     const bounds = `x="${ x }" y="${ y }" w="${ w }" h="${ h }"`;
     const identifier = nodeIdentifier(vue, noeud.id);
 
-    if (noeud.element) {
+    if (noeud.element || noeud.generique) {
+      const elementRef = noeud.element
+        ? archimateIdOf(noeud.element)
+        : genericIdOf(vue.id, noeud.id);
+
       write(
         `${ indent }<node identifier="${ escapeAttr(identifier) }" ` +
-        `elementRef="${ escapeAttr(archimateIdOf(noeud.element)) }" ` +
+        `elementRef="${ escapeAttr(elementRef) }" ` +
         `xsi:type="Element" ${ bounds }>`);
     } else if (noeud.note !== undefined) {
       write(
@@ -256,7 +330,9 @@ function writeView(
 
     write(
       `        <connection identifier="${ escapeAttr(identifier) }" ` +
-      `relationshipRef="${ escapeAttr(archimateIdOf(connexion.relationship)) }" ` +
+      `relationshipRef="${ escapeAttr(connexion.generique
+        ? genericIdOf(vue.id, connexion.id)
+        : archimateIdOf(connexion.relationship!)) }" ` +
       `xsi:type="Relationship" ` +
       `source="${ escapeAttr(nodeIdentifier(vue, connexion.de)) }" ` +
       `target="${ escapeAttr(nodeIdentifier(vue, connexion.vers)) }">`);
