@@ -41,6 +41,14 @@ files.
 - **Select all**: Ctrl + A (⌘ A on Mac) or the component's right-click
   menu select every object of the displayed view; `selectAll()` does
   the same for the host.
+- **Copy and paste between views**, and between models of the same
+  page: Ctrl + C / Ctrl + V (⌘ on Mac), the right-click menu, or
+  `copy()` / `paste()`. A paste places **the same objects** (same
+  keys), never duplicates, as one undoable operation. With the `paste`
+  delegate, the host decides what may be placed in the target view
+  (viewpoint, deleted objects) and gives the current data. **Without
+  it, a paste places only the objects already loaded in the model,
+  with no viewpoint check.**
 - Read-only mode, theme through CSS variables (`--ua-*`).
 
 ## Install and use
@@ -50,7 +58,7 @@ ships the built JS, the TypeScript types of the contract, the JSON
 Schema of the hydrated model and the license notices.
 
 ```bash
-pip install urban-archimate==0.7.0
+pip install urban-archimate==0.8.0
 ```
 
 ```python

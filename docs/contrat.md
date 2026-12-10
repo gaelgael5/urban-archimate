@@ -74,6 +74,7 @@ interface Delegates {
   allowedRelations?(cleSource, cleCible): AllowedRelationType[] | Promise<AllowedRelationType[]>;
   connect?(cleSource, cleCible): ConnectResult | null | Promise<ConnectResult | null>;
   search?(texte: string, candidats: SearchCandidate[]): ObjectKey[] | Promise<ObjectKey[]>;
+  paste?(keys: ObjectKey[], context: { pointDeVue?, vueId?, elements?, elementsVue? }): PasteResult | Promise<PasteResult>;
 }
 ```
 
@@ -96,9 +97,14 @@ interface Delegates {
   pour filtrer sur ce que le composant ne connaît pas (les propriétés
   des objets, celles des objets reliés) ; voir « Recherche déléguée à
   l'hôte » plus bas.
+- **`paste`** (facultatif) : décide de ce qu'un collage pose dans la
+  vue cible (point de vue, objets supprimés) et en rend les données
+  actuelles ; voir « Collage contrôlé par l'hôte » plus bas.
 
 Le composant n'invente jamais ce qu'un délégué aurait dû répondre : un
-délégué absent désactive l'interaction correspondante.
+délégué absent désactive l'interaction correspondante. Les délégués
+facultatifs `connect`, `search` et `paste` font exception : sans eux,
+le composant garde son comportement propre (voir chacun).
 
 ## L'élément `<urban-archimate>`
 
@@ -126,6 +132,9 @@ L'élément personnalisé porte le même contrat que la façade
 | `search(texte)` | cherche les objets du diagramme par leur nom, ou comme le décide le délégué `search` ; rend une promesse de `[{ cle, libelle }]` (voir ci-dessous) |
 | `select(cle)` | sélectionne un objet sur le diagramme ; rend une promesse de booléen (voir ci-dessous) |
 | `selectAll()` | sélectionne tous les objets de la vue affichée, comme Ctrl + A ; rend leur nombre (voir ci-dessous) |
+| `copy()` | retient la sélection pour un collage, comme Ctrl + C ; rend le nombre d'objets copiés (voir ci-dessous) |
+| `paste(position?)` | colle ce qui est copié dans la vue affichée, comme Ctrl + V ; rend une promesse du compte rendu (voir ci-dessous) |
+| `canPaste()` | dit si `paste()` collerait (pour griser un bouton de l'hôte) |
 | `editor` (propriété) | la façade `UrbanArchimateEditor` sous-jacente |
 
 **Cadrer : `fit(options?)`.** Centre le dessin de la vue affichée sur
@@ -238,6 +247,124 @@ sur une vue vide, sans modèle ou sur un élément jamais mis dans la
 page. Elle ne modifie ni le modèle ni le dessin et marche en lecture
 seule.
 
+**Copier et coller : `copy()`, `paste(position?)`, `canPaste()`.**
+Copier retient la sélection de la vue affichée ; coller la pose dans
+la vue affichée — une autre vue du même modèle, ou une vue d'un autre
+modèle ouvert dans la même page. Coller pose **les mêmes objets**
+(mêmes clés), jamais des doublons : le composant ne crée aucun objet
+de l'hôte.
+
+- `copy()` fait comme Ctrl + C et l'entrée « Copier » du menu. Il
+  retient les éléments, notes et cadres sélectionnés, avec ce qui est
+  dessiné dedans ; les relations sélectionnées ; les relations dont
+  les deux extrémités sont copiées, même non sélectionnées. Pour
+  chacun : la clé (les données sont relues au collage), la taille, la
+  place dans le groupe et l'imbrication. Il rend le nombre d'objets
+  copiés et émet `copy` (`{ count }`) ; `0`, sans événement, quand
+  rien n'est sélectionné : la copie précédente reste. Marche en
+  lecture seule. Le presse-papiers du système n'est pas utilisé : ce
+  qui est copié est gardé **au niveau de la page**, et survit à un
+  changement de vue, à l'élément recréé par l'hôte et au chargement
+  d'un autre modèle.
+- `paste(position?)` fait comme Ctrl + V et l'entrée « Coller » du
+  menu : il pose ce qui est copié dans la vue affichée, **en une
+  seule opération** — une annulation retire tout le collage,
+  `changed` part une fois, et ce qui est collé devient la sélection.
+  `position` : le coin haut gauche du groupe, en coordonnées du
+  dessin (celles du fichier graphique) ; sans elle, sous le pointeur
+  s'il est sur le dessin, sinon au centre de la partie visible (le
+  menu colle au point du clic droit). Le groupe garde ses positions
+  relatives, ses tailles et ses imbrications — une imbrication est
+  gardée si le parent est collé aussi ou déjà dans la vue ; une
+  relation collée avec ses deux extrémités garde ses coudes et la
+  place de ses étiquettes.
+  - Un élément déjà dans la vue n'y est pas posé une seconde fois :
+    les relations collées se branchent sur lui. Une relation n'est
+    posée que si ses deux extrémités sont dans la vue après le
+    collage ; sinon elle est laissée de côté. Les notes et les cadres
+    sont collés comme de nouveaux, avec leur texte.
+  - Les relations collées sont des relations existantes : jamais
+    dans `nouvellesRelations`. `save()` rend les nouveaux nœuds dans
+    le graphique de la vue, sans identifiant en double.
+  - La promesse rend le compte rendu, émis aussi en `paste` et
+    affiché dans un message en bas à gauche du dessin (il reste tant
+    qu'il nomme un refus ou un objet laissé de côté) :
+
+    ```ts
+    interface PasteReport {
+      vueId: string;
+      placed: ObjectKey[];         // éléments et relations posés
+      notes: number;               // notes collées
+      frames: number;              // cadres collés
+      alreadyInView: ObjectKey[];  // déjà dans la vue : pas reposés
+      refused: PasteIssue[];       // refusés par l'hôte
+      skipped: PasteIssue[];       // laissés de côté par le composant
+    }
+    interface PasteIssue { key: ObjectKey; label: string; reason: string; }
+    ```
+
+  - Elle rend `null`, sans rien faire, quand rien n'est copié, en
+    lecture seule, sans modèle, ou pendant une autre pose. Si le
+    délégué `paste` rejette ou répond mal (`TypeError`), elle rejette,
+    le message affiche l'erreur et rien n'est posé ; de même si la
+    vue affichée change pendant que l'hôte répond.
+- `canPaste()` rend vrai quand quelque chose est copié dans la page,
+  qu'un modèle est chargé et que l'élément n'est pas en lecture seule
+  : de quoi griser un bouton « Coller » de l'hôte (à relire sur
+  l'événement `copy`).
+
+**Collage contrôlé par l'hôte : le délégué `paste`.** Appelé **une
+fois** par collage, avec les clés des objets copiés à poser (éléments
+et relations que la vue ne place pas encore ; jamais les notes ni les
+cadres) et la vue cible, sous la forme que reçoit `toolbox` (`vueId`,
+`pointDeVue`, `elements`, `elementsVue`). Il rend :
+
+```ts
+interface PasteResult {
+  objects: { chemin: string, data: CartographyObject }[]; // acceptés, données actuelles
+  schemas?: { chemin: string, data: TypeSchema }[];       // types encore inconnus
+  rules?: { elements?: RuleBlock[], relationships?: RuleBlock[] };
+  refused?: { key: ObjectKey, reason: string }[];
+}
+```
+
+Le composant pose les objets acceptés avec les données rendues, pas
+celles du moment de la copie (un objet déjà chargé est mis à jour
+partout, comme par `updateObject`), et dit chaque refus en nommant
+l'objet et sa raison. Une clé ni acceptée ni refusée est laissée de
+côté ; une clé non demandée est ignorée. Un objet que les règles ne
+savent pas traduire est laissé de côté avec le message du moteur.
+
+```js
+editeur.delegates = {
+  ...editeur.delegates,
+  async paste(keys, { pointDeVue }) {
+    const objects = [];
+    const refused = [];
+
+    for (const key of keys) {
+      const ref = await espace.lire(key);           // { chemin, data } ou null
+
+      if (!ref) {
+        refused.push({ key, reason: 'objet supprimé depuis la copie' });
+      } else if (!pointDeVueAccepte(pointDeVue, ref.data.type)) {
+        refused.push({ key, reason: 'type interdit par le point de vue de la vue' });
+      } else {
+        objects.push(ref);
+      }
+    }
+
+    return { objects, refused };
+  }
+};
+```
+
+**Sans ce délégué**, le collage ne pose que les objets déjà chargés
+dans le modèle, sans contrôle de point de vue ; dans un autre modèle,
+les objets absents sont laissés de côté (« absent du modèle
+chargé »). Un hôte qui monte de version sans fournir le délégué
+continue de marcher.
+
 Un élément **jamais mis dans la page** peut charger un modèle :
 `loadModel` le vérifie (mêmes refus) et le garde ; il est dessiné dès
 que l'élément est attaché, et il s'exporte entre-temps. Un élément
@@ -250,6 +377,8 @@ modèle chargé.
 | `selection` | à chaque changement de sélection | voir « Autres » |
 | `vue-changed` | quand la vue affichée change | `{ vueId }` |
 | `import-done` | à la fin d'un chargement | `{ warnings }` |
+| `copy` | quand une copie retient la sélection | `{ count }` |
+| `paste` | à la fin d'un collage | le compte rendu (`PasteReport`) |
 
 Le module Python sert l'élément et ses fichiers au chemin choisi :
 `urban-archimate.js`, les types TypeScript (`types/`), le JSON Schema,
@@ -475,12 +604,20 @@ attributs de base. Une valeur facultative vide n'est pas envoyée.
   Ctrl + A garde son effet sur le texte. Vue vide : rien, aucun
   événement. Marche aussi en lecture seule. L'hôte a le même geste par
   la méthode `selectAll()`.
+- **Copier, coller** : Ctrl + C et Ctrl + V (Cmd + C, Cmd + V sur
+  macOS), quand le dessin a le focus, et les entrées « Copier » et
+  « Coller » du menu du clic droit ; voir `copy()` et `paste()`.
+  « Copier » est grisée sans sélection ; « Coller » est grisée quand
+  rien n'est copié et en lecture seule, et Ctrl + V n'y fait rien.
+  Copier marche en lecture seule. Dans un champ de texte, Ctrl + C et
+  Ctrl + V gardent leur effet sur le texte.
 - **Menu du clic droit** : un clic droit sur le dessin (sur le fond
   ou sur un objet) ouvre le menu du composant à l'endroit du clic, à
   la place de celui du navigateur ; il reste entièrement dans la
-  fenêtre. Il propose « Tout sélectionner », avec le raccourci écrit
-  à côté (« Ctrl + A », « ⌘ A » sur macOS) ; l'entrée est grisée sur
-  une vue vide. Clic droit sur un objet hors de la sélection : il
+  fenêtre. Il propose « Copier », « Coller » et « Tout
+  sélectionner », chacune avec son raccourci écrit à côté (« Ctrl +
+  C », « ⌘ C » sur macOS…) ; « Tout sélectionner » est grisée sur une
+  vue vide. Clic droit sur un objet hors de la sélection : il
   devient la sélection avant l'ouverture du menu ; sur un objet déjà
   sélectionné, ou sur le fond, la sélection reste. Sur macOS, Ctrl +
   clic ouvre ce menu et Cmd + clic ajoute toujours à la sélection. Le

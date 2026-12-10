@@ -245,6 +245,16 @@
       background: var(--bg);
     }
 
+    .btn:disabled {
+      color: var(--muted);
+      cursor: default;
+      opacity: 0.6;
+    }
+
+    .btn:disabled:hover {
+      background: var(--panel);
+    }
+
     .btn-primary {
       background: var(--primary);
       border-color: var(--primary);
@@ -390,6 +400,10 @@
           <button class="btn" id="bouton-tout-selectionner" type="button"
                   title="Le même geste que Ctrl + A (⌘ A sur Mac) ou le clic droit sur le dessin">Tout sélectionner</button>
           <span class="selection-compte" id="compte-selection" aria-live="polite">0 sélectionné</span>
+          <button class="btn" id="bouton-copier" type="button"
+                  title="Le même geste que Ctrl + C (⌘ C sur Mac) : retient la sélection, même si l'on change de vue ou de modèle">Copier</button>
+          <button class="btn" id="bouton-coller" type="button" disabled
+                  title="Le même geste que Ctrl + V (⌘ V sur Mac) : pose les mêmes objets dans la vue affichée — essayez la vue « Brouillon »">Coller</button>
         </span>
 
         <span class="exports" id="exports" role="group" aria-label="Exporter la vue ou le modèle">

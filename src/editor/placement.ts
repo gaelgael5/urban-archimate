@@ -28,6 +28,20 @@ export interface PlacementContext {
   view: any; // archimate:View moddle element
 }
 
+/** Where a node goes, beyond its position (paste keeps both). */
+export interface NodeOptions {
+
+  /** Size of the shape (default: the size of the tool). */
+  size?: { width: number, height: number };
+
+  /**
+   * Node shape it is drawn in (default: none, the top level of the
+   * view). Nesting is a diagram-js attachment: the shape stays a child
+   * of the root, attached to its host, and nested semantically in it.
+   */
+  host?: any;
+}
+
 /** Error raised when an existing relation cannot be placed. */
 export class PlacementError extends Error {
 
@@ -145,6 +159,12 @@ export function findNodeOfKey(view: any, cle: string): any {
   return found;
 }
 
+/** The connection of the view that places the given relation key. */
+export function findConnectionOfKey(view: any, cle: string): any {
+  return (view.viewElements || []).find((element: any) =>
+    element.hostConnexionId !== undefined && element.hostKey === cle) || null;
+}
+
 /**
  * Places an element object (returned by the drop delegate) on the
  * view at the given position. Returns the created diagram shape.
@@ -152,7 +172,8 @@ export function findNodeOfKey(view: any, cle: string): any {
 export function placeElement(
     context: PlacementContext,
     objet: CartographyObject,
-    position: { x: number, y: number }
+    position: { x: number, y: number },
+    options: NodeOptions = {}
 ): any {
 
   const { viewer, hydrated, vue, view } = context;
@@ -211,8 +232,7 @@ export function placeElement(
   const shape = elementFactory.createShape({
     type: translated.archimateType,
     businessObject: node,
-    width: 120,
-    height: 55
+    ...(options.size || { width: 120, height: 55 })
   });
 
   shape.name = translated.name;
@@ -220,7 +240,7 @@ export function placeElement(
   // NodeUpdater reuses this concept instead of creating a fresh one
   shape.newElementRef = concept;
 
-  return modeling.createShape(shape, position, canvas.getRootElement());
+  return createNode(modeling, canvas, shape, position, options);
 }
 
 /**
@@ -308,12 +328,13 @@ export function placeExistingRelation(
 export function placeNote(
     context: PlacementContext,
     position: { x: number, y: number },
-    texte = ''
+    texte = '',
+    options: NodeOptions = {}
 ): any {
 
   return placeViewOnly(context, position, { note: texte }, 'Label', {
-    width: 150,
-    height: 70
+    size: { width: 150, height: 70 },
+    ...options
   });
 }
 
@@ -321,13 +342,27 @@ export function placeNote(
 export function placeFrame(
     context: PlacementContext,
     position: { x: number, y: number },
-    libelle = 'Cadre'
+    libelle = 'Cadre',
+    options: NodeOptions = {}
 ): any {
 
   return placeViewOnly(context, position, { cadre: libelle }, 'Container', {
-    width: 300,
-    height: 200
+    size: { width: 300, height: 200 },
+    ...options
   });
+}
+
+function createNode(
+    modeling: any,
+    canvas: any,
+    shape: any,
+    position: { x: number, y: number },
+    options: NodeOptions
+): any {
+
+  return options.host
+    ? modeling.createShape(shape, position, options.host, { attach: true })
+    : modeling.createShape(shape, position, canvas.getRootElement());
 }
 
 function placeViewOnly(
@@ -335,7 +370,7 @@ function placeViewOnly(
     position: { x: number, y: number },
     attributes: { note?: string, cadre?: string },
     type: string,
-    size: { width: number, height: number }
+    options: NodeOptions
 ): any {
 
   const { viewer, vue, view } = context;
@@ -358,8 +393,8 @@ function placeViewOnly(
   const shape = elementFactory.createShape({
     type,
     businessObject: node,
-    ...size
+    ...options.size
   });
 
-  return modeling.createShape(shape, position, canvas.getRootElement());
+  return createNode(modeling, canvas, shape, position, options);
 }

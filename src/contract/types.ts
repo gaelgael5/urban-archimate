@@ -475,6 +475,105 @@ export interface Delegates {
     texte: string,
     candidats: SearchCandidate[]
   ) => Promise<ObjectKey[]> | ObjectKey[];
+
+  /**
+   * Lets the host decide what a paste places: called once per paste,
+   * with the keys of the copied objects to place in the displayed view
+   * (elements and relations it does not place yet; notes and frames
+   * never reach the host) and the target view, as the toolbox gets it.
+   * It returns the accepted objects with their CURRENT data, and the
+   * refused ones with a reason. A key neither accepted nor refused is
+   * left aside. Without this delegate, a paste places only the objects
+   * already loaded in the model, with no viewpoint check.
+   */
+  paste?: (
+    keys: ObjectKey[],
+    context: ToolboxContext
+  ) => Promise<PasteResult> | PasteResult;
+}
+
+/** What the host returns when a paste is delegated to it. */
+export interface PasteResult {
+
+  /**
+   * Accepted objects, existing in the host space (with their
+   * `chemin`), with their current data: the component draws this data,
+   * not the one of the moment of the copy. Keys that were not asked
+   * are ignored.
+   */
+  objects: HydratedRef<CartographyObject>[];
+
+  /** Schemas of types the component does not know yet. */
+  schemas?: HydratedRef<TypeSchema>[];
+
+  /** Rule blocks of types the component does not know yet. */
+  rules?: {
+    elements?: RuleBlock[];
+    relationships?: RuleBlock[];
+  };
+
+  /** Refused objects, each with the reason shown to the user. */
+  refused?: PasteRefusal[];
+}
+
+/** An object the host refuses to place in the target view. */
+export interface PasteRefusal {
+
+  key: ObjectKey;
+
+  /** Why, e.g. « type interdit par le point de vue de la vue ». */
+  reason: string;
+}
+
+/** One object a paste did not place, named, with the reason. */
+export interface PasteIssue {
+
+  key: ObjectKey;
+
+  /** Name of the object as it was drawn at copy time, or its key. */
+  label: string;
+
+  reason: string;
+}
+
+/**
+ * What a paste did: returned by `paste()` and carried by the `paste`
+ * event. The component also shows it in a message.
+ */
+export interface PasteReport {
+
+  /** Id of the view pasted into. */
+  vueId: string;
+
+  /** Keys of the elements and relations placed, in placing order. */
+  placed: ObjectKey[];
+
+  /** How many notes and group frames were pasted (new ones). */
+  notes: number;
+  frames: number;
+
+  /**
+   * Copied objects the view already placed: not placed a second time;
+   * the pasted relations connect to the node already there.
+   */
+  alreadyInView: ObjectKey[];
+
+  /** Objects the host refused (`paste` delegate). */
+  refused: PasteIssue[];
+
+  /**
+   * Objects left aside by the component: a relation whose end is not
+   * in the view after the paste, an object missing from the loaded
+   * model (no delegate), an object the host did not return.
+   */
+  skipped: PasteIssue[];
+}
+
+/** Emitted when a copy keeps the selection for a paste. */
+export interface CopyEvent {
+
+  /** How many objects were copied (notes and frames included). */
+  count: number;
 }
 
 /** What the host returns when a connect gesture is delegated to it. */
@@ -600,7 +699,8 @@ export interface SearchCandidate extends ObjectMatch {
 }
 
 /** Event names used by the component. */
-export type EventName = 'changed' | 'selection' | 'import.done';
+export type EventName =
+  'changed' | 'selection' | 'vue.changed' | 'import.done' | 'copy' | 'paste';
 
 // ---------------------------------------------------------------------------
 // Errors

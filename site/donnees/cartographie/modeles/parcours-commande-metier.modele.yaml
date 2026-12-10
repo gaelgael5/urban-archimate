@@ -53,3 +53,6 @@ vues:
       - { id: C-ROLE, relationship: REL-CONSEILLER-PRISE, de: N-CONSEILLER, vers: N-PRISE }
       - { id: C-ECRIT, relationship: REL-PRISE-ECRIT-COMMANDE, de: N-PRISE, vers: N-CMD }
       - { id: C-REALISE, relationship: REL-PRISE-REALISE-VENTE, de: N-PRISE, vers: N-SRV }
+  # une vue vide, pour montrer le copier-coller d'une vue à l'autre
+  - id: VUE-BROUILLON
+    nom: Brouillon — collez ici

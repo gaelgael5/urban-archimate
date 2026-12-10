@@ -79,6 +79,7 @@ interface Delegates {
   allowedRelations?(cleSource, cleCible): AllowedRelationType[] | Promise<AllowedRelationType[]>;
   connect?(cleSource, cleCible): ConnectResult | null | Promise<ConnectResult | null>;
   search?(texte: string, candidats: SearchCandidate[]): ObjectKey[] | Promise<ObjectKey[]>;
+  paste?(keys: ObjectKey[], context: { pointDeVue?, vueId?, elements?, elementsVue? }): PasteResult | Promise<PasteResult>;
 }
 ```
 
@@ -101,9 +102,14 @@ interface Delegates {
   to filter on what the component does not know (the properties of
   the objects, those of related objects); see "Search delegated to the
   host" below.
+- **`paste`** (optional): decides what a paste places in the target
+  view (viewpoint, deleted objects) and gives their current data; see
+  "Paste controlled by the host" below.
 
 The component never makes up what a delegate should have answered: a
-missing delegate disables the matching interaction.
+missing delegate disables the matching interaction. The optional
+`connect`, `search` and `paste` delegates are the exception: without
+them, the component keeps its own behavior (see each).
 
 ## The `<urban-archimate>` element
 
@@ -131,6 +137,9 @@ The custom element carries the same contract as the
 | `search(texte)` | searches the objects of the diagram by name, or as the `search` delegate decides; returns a promise of `[{ cle, libelle }]` (see below) |
 | `select(cle)` | selects an object on the diagram; returns a promise of a boolean (see below) |
 | `selectAll()` | selects every object of the displayed view, like Ctrl + A; returns how many (see below) |
+| `copy()` | keeps the selection for a paste, like Ctrl + C; returns how many objects were copied (see below) |
+| `paste(position?)` | pastes what was copied into the displayed view, like Ctrl + V; returns a promise of the report (see below) |
+| `canPaste()` | tells whether `paste()` would paste (to grey out a host button) |
 | `editor` (property) | the underlying `UrbanArchimateEditor` facade |
 
 **Framing: `fit(options?)`.** Centers the drawing of the displayed
@@ -239,6 +248,120 @@ empty view, with no model or on an element never put in the page. It
 changes neither the model nor the drawing and works in read-only
 mode.
 
+**Copy and paste: `copy()`, `paste(position?)`, `canPaste()`.** Copy
+keeps the selection of the displayed view; paste places it in the
+displayed view — another view of the same model, or a view of another
+model opened in the same page. Paste places **the same objects** (same
+keys), never duplicates: the component creates no host object.
+
+- `copy()` does what Ctrl + C and the « Copier » menu entry do. It
+  keeps the selected elements, notes and frames, with what is drawn in
+  them; the selected relationships; the relationships whose two ends
+  are copied, selected or not. For each: the key (the data is read
+  again at paste time), the size, the place in the group and the
+  nesting. It returns how many objects were copied and emits `copy`
+  (`{ count }`); `0`, without any event, when nothing is selected: the
+  previous copy stays. Works in read-only mode. The system clipboard
+  is not used: what is copied is kept **at page level**, and survives
+  a view change, the element being recreated by the host, and another
+  model being loaded.
+- `paste(position?)` does what Ctrl + V and the « Coller » menu entry
+  do: it places what was copied into the displayed view, **as one
+  operation** — one undo removes the whole paste, `changed` is
+  emitted once, and what was pasted becomes the selection. `position`:
+  the top-left corner of the group, in drawing coordinates (those of
+  the graphics file); without it, under the pointer when the pointer
+  is over the drawing, otherwise centered in the visible part (the
+  menu pastes at the right-click point). The group keeps its relative
+  positions, sizes and nesting — a nesting is kept when the parent is
+  pasted too or already in the view; a relationship pasted with both
+  its ends keeps its bendpoints and the place of its labels.
+  - An element already in the view is not placed a second time: the
+    pasted relationships connect to it. A relationship is placed only
+    when both its ends are in the view after the paste; otherwise it
+    is left aside. Notes and frames are pasted as new ones, with their
+    text.
+  - Pasted relationships are existing ones: never in
+    `nouvellesRelations`. `save()` returns the new nodes in the
+    graphics of the view, with no duplicate id.
+  - The promise resolves to the report, also emitted as `paste` and
+    shown in a message at the bottom left of the drawing (it stays as
+    long as it names a refusal or an object left aside):
+
+    ```ts
+    interface PasteReport {
+      vueId: string;
+      placed: ObjectKey[];         // elements and relationships placed
+      notes: number;               // notes pasted
+      frames: number;              // frames pasted
+      alreadyInView: ObjectKey[];  // already in the view: not placed again
+      refused: PasteIssue[];       // refused by the host
+      skipped: PasteIssue[];       // left aside by the component
+    }
+    interface PasteIssue { key: ObjectKey; label: string; reason: string; }
+    ```
+
+  - It resolves to `null`, doing nothing, when nothing was copied, in
+    read-only mode, with no model, or while another placement is under
+    way. When the `paste` delegate rejects or answers wrongly
+    (`TypeError`), it rejects, the message shows the error and nothing
+    is placed; the same when the displayed view changes while the host
+    answers.
+- `canPaste()` returns true when something was copied in the page, a
+  model is loaded and the element is not read-only: enough to grey out
+  a « Paste » button of the host (read it again on the `copy` event).
+
+**Paste controlled by the host: the `paste` delegate.** Called **once**
+per paste, with the keys of the copied objects to place (elements and
+relationships the view does not place yet; never notes or frames) and
+the target view, in the form `toolbox` receives (`vueId`,
+`pointDeVue`, `elements`, `elementsVue`). It returns:
+
+```ts
+interface PasteResult {
+  objects: { chemin: string, data: CartographyObject }[]; // accepted, current data
+  schemas?: { chemin: string, data: TypeSchema }[];       // types not known yet
+  rules?: { elements?: RuleBlock[], relationships?: RuleBlock[] };
+  refused?: { key: ObjectKey, reason: string }[];
+}
+```
+
+The component places the accepted objects with the returned data, not
+the data of the moment of the copy (an already loaded object is
+updated everywhere, as by `updateObject`), and reports each refusal,
+naming the object and its reason. A key neither accepted nor refused
+is left aside; a key that was not asked is ignored. An object the
+rules cannot translate is left aside with the engine's message.
+
+```js
+editor.delegates = {
+  ...editor.delegates,
+  async paste(keys, { pointDeVue }) {
+    const objects = [];
+    const refused = [];
+
+    for (const key of keys) {
+      const ref = await space.read(key);            // { chemin, data } or null
+
+      if (!ref) {
+        refused.push({ key, reason: 'objet supprimé depuis la copie' });
+      } else if (!viewpointAccepts(pointDeVue, ref.data.type)) {
+        refused.push({ key, reason: 'type interdit par le point de vue de la vue' });
+      } else {
+        objects.push(ref);
+      }
+    }
+
+    return { objects, refused };
+  }
+};
+```
+
+**Without this delegate**, a paste places only the objects already
+loaded in the model, with no viewpoint check; in another model, the
+missing objects are left aside (« absent du modèle chargé »). A host
+that upgrades without providing the delegate keeps working.
+
 An element **never put in the page** can load a model: `loadModel`
 checks it (same refusals) and keeps it; it is drawn as soon as the
 element is attached, and it can be exported meanwhile. An element
@@ -251,6 +374,8 @@ model loaded.
 | `selection` | on every selection change | see "Other" |
 | `vue-changed` | when the displayed view changes | `{ vueId }` |
 | `import-done` | at the end of a load | `{ warnings }` |
+| `copy` | when a copy keeps the selection | `{ count }` |
+| `paste` | at the end of a paste | the report (`PasteReport`) |
 
 The Python module serves the element and its files at the chosen
 path: `urban-archimate.js`, the TypeScript types (`types/`), the JSON
@@ -466,12 +591,20 @@ attributes. An empty optional value is not sent.
   property grid, host field), Ctrl + A keeps its effect on the text.
   Empty view: nothing, no event. Works in read-only mode too. The host
   has the same gesture through the `selectAll()` method.
+- **Copy, paste**: Ctrl + C and Ctrl + V (Cmd + C, Cmd + V on macOS),
+  while the drawing has the focus, and the « Copier » and « Coller »
+  entries of the right-click menu; see `copy()` and `paste()`.
+  « Copier » is greyed out without a selection; « Coller » is greyed
+  out when nothing was copied and in read-only mode, where Ctrl + V
+  does nothing. Copy works in read-only mode. In a text field, Ctrl +
+  C and Ctrl + V keep their effect on the text.
 - **Right-click menu**: a right click on the drawing (on the
   background or on an object) opens the component's menu at the place
   of the click, instead of the browser's; it stays fully inside the
-  window. It offers « Tout sélectionner » (select all), with its
-  shortcut written next to it (« Ctrl + A », « ⌘ A » on macOS); the
-  entry is greyed out on an empty view. Right click on an object
+  window. It offers « Copier » (copy), « Coller » (paste) and « Tout
+  sélectionner » (select all), each with its shortcut written next to
+  it (« Ctrl + C », « ⌘ C » on macOS…); « Tout sélectionner » is
+  greyed out on an empty view. Right click on an object
   outside the selection: it becomes the selection before the menu
   opens; on an already selected object, or on the background, the
   selection stays. On macOS, Ctrl + click opens this menu and Cmd +
