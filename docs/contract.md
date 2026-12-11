@@ -670,9 +670,10 @@ attributes. An empty optional value is not sent.
   property grid and the `selection` event therefore give the relation
   (`kind: 'connection'`). Every label of the selected relations, and
   only those, takes the selection outline (color `--ua-accent`) and
-  comes to the foreground; the line gets a halo of the same color.
+  comes to the foreground; the line is drawn bold (arrowheads keep
+  their size).
   Hovering a relation (its line or one of its labels) shows a fainter
-  preview: dashed outline, light halo. Dragging a label still moves
+  preview: dashed outline, semi-bold line. Dragging a label still moves
   it, alone. At the end of a drag, on a label as on the line (segment,
   bendpoint), the relation becomes the selection, like a dragged
   element; if it was already selected, the whole selection stays. When a single relation is selected, each of its labels

@@ -12,9 +12,9 @@
  *   the relation, so the property grid and the `selection` event
  *   describe the relation;
  * - every label of a selected relation is highlighted (the selection
- *   color of the theme) and brought to the foreground, and the line gets
- *   a halo; hovering a relation (its line or one of its labels) previews
- *   the same, fainter;
+ *   color of the theme) and brought to the foreground, and the line is
+ *   drawn bold; hovering a relation (its line or one of its labels)
+ *   previews the same, fainter;
  * - the labels of the single selected relation keep their resize
  *   handles (width set by hand);
  * - dragging any part of a relation (a label, a segment or a bendpoint
@@ -23,9 +23,12 @@
  *   whole selection stays.
  *
  * Nothing here is a command: no undo step, no `changed`, nothing saved.
- * The highlight only lives in interaction graphics (outlines, halo) that
- * the SVG export drops, and the foreground order is put back while the
- * export copies the drawing (`urban.export.start` / `urban.export.end`).
+ * The highlight is CSS on markers (label outlines, bold line) and the
+ * label order: while the SVG export copies the drawing
+ * (`urban.export.start` / `urban.export.end`), the container carries
+ * EXPORT_CLASS, which switches the bold line off, and the labels go back
+ * to their place. Nothing is added inside the graphics of a connection:
+ * diagram-js redraws a connection into the FIRST child of its group.
  */
 
 import inherits from 'inherits-browser';
@@ -33,20 +36,14 @@ import inherits from 'inherits-browser';
 import Selection from 'diagram-js/lib/features/selection/Selection.js';
 import OutlineModule from 'diagram-js/lib/features/outline/index.js';
 
-import {
-  attr as svgAttr,
-  classes as svgClasses,
-  create as svgCreate
-} from 'tiny-svg';
-
 /** Marker of a label whose relation is selected. */
 export const LINKED_LABEL_MARKER = 'ua-etiquette-liee';
 
 /** Marker of a relation (line and labels) under the pointer. */
 export const PREVIEW_MARKER = 'ua-relation-apercue';
 
-/** Class of the halo drawn under a relation line. */
-export const HALO_CLASS = 'ua-halo-relation';
+/** Class of the diagram container while the SVG export copies it. */
+export const EXPORT_CLASS = 'ua-export-en-cours';
 
 /** Fired around the copy of the drawing by the SVG export. */
 export const EXPORT_START = 'urban.export.start';
@@ -67,12 +64,6 @@ function relationOf(element: any): any {
 /** The visible labels of a connection. */
 function labelsOf(connection: any): any[] {
   return (connection.labels || []).filter((label: any) => !label.hidden);
-}
-
-function pathOf(waypoints: { x: number, y: number }[]): string {
-  return waypoints
-    .map((point, index) => `${ index ? 'L' : 'M' } ${ point.x } ${ point.y }`)
-    .join(' ');
 }
 
 
@@ -173,25 +164,6 @@ function UaLabelHighlight(
     }
   };
 
-  // the halo is created on first need and follows the line
-  const ensureHalo = (connection: any) => {
-    const gfx = elementRegistry.getGraphics(connection);
-
-    if (!gfx) {
-      return;
-    }
-
-    let halo = gfx.querySelector(`:scope > .${ HALO_CLASS }`);
-
-    if (!halo) {
-      halo = svgCreate('path');
-      svgClasses(halo).add(HALO_CLASS);
-      gfx.insertBefore(halo, gfx.firstChild);
-    }
-
-    svgAttr(halo, { d: pathOf(connection.waypoints) });
-  };
-
   const highlight = () => {
     for (const label of highlighted) {
       canvas.removeMarker(label, LINKED_LABEL_MARKER);
@@ -203,10 +175,6 @@ function UaLabelHighlight(
 
     highlighted = relations.flatMap(labelsOf)
       .filter((label: any) => elementRegistry.getGraphics(label));
-
-    for (const relation of relations) {
-      ensureHalo(relation);
-    }
 
     for (const label of highlighted) {
       outline.createOutline(label);
@@ -243,8 +211,6 @@ function UaLabelHighlight(
 
   const preview = (relation: any) => {
     unpreview();
-
-    ensureHalo(relation);
 
     previewed = [ relation, ...labelsOf(relation) ]
       .filter((element: any) => elementRegistry.getGraphics(element));
@@ -289,14 +255,6 @@ function UaLabelHighlight(
     }
   });
 
-  eventBus.on('connection.changed', LOW_PRIORITY, (event: any) => {
-    const halo = event.gfx && event.gfx.querySelector(`:scope > .${ HALO_CLASS }`);
-
-    if (halo) {
-      svgAttr(halo, { d: pathOf(event.element.waypoints) });
-    }
-  });
-
   eventBus.on('element.hover', (event: any) => {
     const relation = relationOf(event.element);
 
@@ -338,9 +296,17 @@ function UaLabelHighlight(
     }
   });
 
-  // the export copies the drawing in its own order
-  eventBus.on(EXPORT_START, restoreOrder);
-  eventBus.on(EXPORT_END, reapplyOrder);
+  // the export copies the drawing in its own order, without the bold
+  // line (its computed style is inlined)
+  eventBus.on(EXPORT_START, () => {
+    canvas.getContainer().classList.add(EXPORT_CLASS);
+    restoreOrder();
+  });
+
+  eventBus.on(EXPORT_END, () => {
+    canvas.getContainer().classList.remove(EXPORT_CLASS);
+    reapplyOrder();
+  });
 
   eventBus.on('diagram.clear', () => {
     highlighted = [];
