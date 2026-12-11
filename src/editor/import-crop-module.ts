@@ -32,6 +32,11 @@ function UaImportCrop(
 
     if (gfx) {
       graphicsFactory.update('connection', connection, gfx);
+
+      // the hover and click area follows the cropped line too (it was
+      // created on the uncropped one, from center to center: a pointer
+      // inside a block, near an arrow, caught the arrow)
+      eventBus.fire('interactionEvents.updateHit', { element: connection, gfx });
     }
   });
 }

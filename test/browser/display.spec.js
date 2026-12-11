@@ -138,6 +138,34 @@ describe('affichage — toutes les vues ArchiMate 3.2', () => {
     }
   });
 
+  it('la zone de survol et de clic d\'une connexion chargée suit son trait recoupé', async () => {
+    for (const readOnly of [ false, true ]) {
+      editor = new UrbanArchimateEditor({ container, readOnly });
+      await editor.load(tousElementsYaml);
+
+      const registry = editor.getDiagram().get('elementRegistry');
+      const connections = registry.filter(
+        (element) => element.waypoints && element.source && element.target);
+      const numbers = (value) => (value.match(/-?\d+(\.\d+)?/g) || []).map(Number).map(Math.round);
+
+      expect(connections.length).toBeGreaterThan(0);
+
+      for (const connection of connections) {
+        const gfx = registry.getGraphics(connection);
+        const hit = gfx.querySelector('.djs-hit');
+        const drawn = gfx.querySelector(':scope > .djs-visual > path');
+
+        // créée sur le tracé d'avant le recoupage, de centre à centre, elle
+        // débordait dans les blocs : la souris dans un bloc attrapait la flèche
+        expect(numbers(hit.getAttribute('d') || hit.getAttribute('points')), connection.id)
+          .toEqual(numbers(drawn.getAttribute('d')));
+      }
+
+      editor.destroy();
+      editor = null;
+    }
+  });
+
   it('note et cadre de regroupement s\'affichent', async () => {
     editor = new UrbanArchimateEditor({ container });
     await editor.load(tousElementsYaml);

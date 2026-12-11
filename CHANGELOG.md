@@ -15,6 +15,12 @@ Versionnage sémantique. Le paquet est publié sur PyPI
   (elles sont désormais dimensionnées en unités du dessin, rendu
   identique au repos). Ni le gras ni l'ordre de dessin ne passent dans
   les exports SVG et PNG.
+- **Correctif : la zone de survol et de clic des flèches débordait
+  dans les blocs.** Au chargement, elle allait du centre d'un bloc au
+  centre de l'autre, alors que le trait s'arrête au bord : la souris
+  dans un bloc, près de l'arrivée d'une flèche, survolait ou attrapait
+  la flèche au lieu du bloc. Elle suit maintenant le trait recoupé.
+  Défaut antérieur à la 0.9.0.
 - **Correctif : glisser sur le dessin sélectionnait ses textes** comme
   du texte de page (surlignage bleu des libellés). Défaut antérieur à
   la 0.9.0.
