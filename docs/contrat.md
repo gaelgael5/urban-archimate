@@ -685,9 +685,11 @@ attributs de base. Une valeur facultative vide n'est pas envoyée.
   `selection` donnent donc la relation (`kind: 'connection'`). Toutes
   les étiquettes des relations sélectionnées, et seulement elles,
   prennent le contour de sélection (couleur `--ua-accent`) et passent
-  au premier plan ; la ligne prend un halo de la même couleur. Le
+  au premier plan ; la ligne passe en gras (les pointes gardent leur
+  taille). Le
   survol d'une relation (sa ligne ou une de ses étiquettes) en montre
-  un aperçu plus discret : contour pointillé, halo léger. Glisser une
+  un aperçu plus discret : contour pointillé, ligne en demi-gras.
+  Glisser une
   étiquette la déplace toujours, seule. À la fin d'un glisser, sur une
   étiquette comme sur le trait (segment, point de cassure), la
   relation devient la sélection, comme un élément glissé ; si elle

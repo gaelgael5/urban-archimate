@@ -131,10 +131,10 @@ function outlineOf(element, shape) {
   return outline && getComputedStyle(outline);
 }
 
-/** Le halo d'une ligne, tel que le navigateur le peint. */
-function haloOf(element, line) {
-  const halo = gfxOf(element, line).querySelector(':scope > .ua-halo-relation');
-  return halo && getComputedStyle(halo);
+/** Le trait d'une ligne : son tracé et son épaisseur peinte, en pixels. */
+function strokeOf(element, line) {
+  const path = gfxOf(element, line).querySelector(':scope > .djs-visual > path');
+  return { d: path.getAttribute('d'), width: parseFloat(getComputedStyle(path).strokeWidth) };
 }
 
 /** La couleur d'accent du thème, résolue. */
@@ -194,7 +194,9 @@ describe('étiquettes des relations reconnaissables (ticket ab9f348f)', () => {
       expect(highlighted(element, label)).toBe(false);
     }
 
-    expect(haloOf(element, lineOf(element, 'REL-AB')).visibility).toBe('visible');
+    // le trait de la relation passe en gras, pas celui de la voisine
+    expect(strokeOf(element, lineOf(element, 'REL-AB')).width).toBe(3);
+    expect(strokeOf(element, lineOf(element, 'REL-BC')).width).toBe(1);
   });
 
   it('les étiquettes surlignées passent au premier plan, puis reprennent leur place', async () => {
@@ -228,7 +230,7 @@ describe('étiquettes des relations reconnaissables (ticket ab9f348f)', () => {
     selectionOf(element).select(lineOf(element, 'REL-AB'));
     selectionOf(element).select(null);
     expect(highlightedTexts(element)).toEqual([]);
-    expect(haloOf(element, lineOf(element, 'REL-AB')).visibility).toBe('hidden');
+    expect(strokeOf(element, lineOf(element, 'REL-AB')).width).toBe(1);
   });
 
   it('clic sur une étiquette : sa relation est sélectionnée, la grille et l\'événement la donnent (critère 2)', async () => {
@@ -428,7 +430,7 @@ describe('étiquettes des relations reconnaissables (ticket ab9f348f)', () => {
     for (const shape of [ line, ...labels ]) {
       expect(gfxOf(element, shape).classList.contains('ua-relation-apercue')).toBe(true);
     }
-    expect(haloOf(element, line).visibility).toBe('visible');
+    expect(strokeOf(element, line).width).toBe(2);
     expect(outlineOf(element, labels[ 0 ]).visibility).toBe('visible');
 
     hover(element, labels[ 2 ], 'element.out');
@@ -436,7 +438,7 @@ describe('étiquettes des relations reconnaissables (ticket ab9f348f)', () => {
     for (const shape of [ line, ...labels ]) {
       expect(gfxOf(element, shape).classList.contains('ua-relation-apercue')).toBe(false);
     }
-    expect(haloOf(element, line).visibility).toBe('hidden');
+    expect(strokeOf(element, line).width).toBe(1);
     expect(selectionOf(element).get()).toEqual([]);
   });
 
@@ -470,10 +472,38 @@ describe('étiquettes des relations reconnaissables (ticket ab9f348f)', () => {
     const selected = await element.exportDiagram({ format: 'svg' });
 
     expect(selected.content).toBe(plain.content);
-    expect(selected.content).not.toContain('ua-halo-relation');
+    expect(selected.content).not.toContain('stroke-width="3"');
 
     // la mise en avant est toujours là après l'export
     expect(highlightedTexts(element)).toEqual([ 'Déclenche', 'REL-AB', 'à valider' ]);
+  });
+
+  it('une relation survolée puis sélectionnée suit toujours ses éléments déplacés (régression 0.9.0)', async () => {
+    const element = await shown();
+    const diagram = diagramOf(element);
+    const line = lineOf(element, 'REL-AB');
+    const gfx = gfxOf(element, line);
+
+    hover(element, labelsOf(element, 'REL-AB')[ 0 ]);
+    hover(element, labelsOf(element, 'REL-AB')[ 0 ], 'element.out');
+    click(element, labelsOf(element, 'REL-AB')[ 1 ]);
+
+    // rien n'est ajouté devant le dessin du trait : diagram-js redessine
+    // une connexion dans le PREMIER enfant de son groupe
+    expect(gfx.firstChild.classList.contains('djs-visual')).toBe(true);
+
+    diagram.get('modeling').moveShape(nodeOf(element, 'EL-B'), { x: 0, y: 200 });
+
+    const last = line.waypoints.at(-1);
+    expect(last.y).toBeGreaterThan(150);
+    expect(strokeOf(element, line).d).toContain(`${ last.x },${ last.y }`);
+  });
+
+  it('le texte du dessin ne se sélectionne pas comme du texte de page', async () => {
+    const element = await shown();
+    const text = gfxOf(element, labelsOf(element, 'REL-AB')[ 0 ]).querySelector('text');
+
+    expect(getComputedStyle(text).userSelect).toBe('none');
   });
 
   it('lecture seule : clic, surlignage et aperçu fonctionnent (critères 1, 2, 3)', async () => {
@@ -487,7 +517,7 @@ describe('étiquettes des relations reconnaissables (ticket ab9f348f)', () => {
     expect(events.at(-1)).toMatchObject({ cle: 'REL-AB', kind: 'connection' });
     expect(highlightedTexts(element)).toEqual([ 'Déclenche', 'REL-AB', 'à valider' ]);
     expect(outlineOf(element, labels[ 0 ]).visibility).toBe('visible');
-    expect(haloOf(element, lineOf(element, 'REL-AB')).visibility).toBe('visible');
+    expect(strokeOf(element, lineOf(element, 'REL-AB')).width).toBe(3);
 
     click(element, nodeOf(element, 'EL-C'));
     hover(element, labels[ 0 ]);

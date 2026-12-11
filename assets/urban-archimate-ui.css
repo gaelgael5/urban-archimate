@@ -238,9 +238,11 @@
 
 /*
  * Relation labels: the labels of a selected relation take the selection
- * outline and the line a halo; the hovered relation (its line or one of
- * its labels) shows the same, fainter. Outlines and halos only exist for
- * interaction: the SVG and PNG exports drop them.
+ * outline and the line is drawn bold; the hovered relation (its line or
+ * one of its labels) shows the same, fainter. The line width is set
+ * inline by the renderer, hence !important; the SVG and PNG exports
+ * drop the outlines and copy the lines while the container carries
+ * .ua-export-en-cours, so the highlight never reaches them.
  */
 .ua-editeur .djs-shape.ua-etiquette-liee .djs-outline {
   visibility: visible;
@@ -255,24 +257,19 @@
   stroke-dasharray: 3 2;
 }
 
-.ua-editeur .ua-halo-relation {
-  fill: none;
-  stroke: var(--ua-accent);
-  stroke-width: 8px;
-  stroke-linecap: round;
-  stroke-linejoin: round;
-  stroke-opacity: 0.3;
-  pointer-events: none;
-  visibility: hidden;
+.ua-editeur .djs-container:not(.ua-export-en-cours) .djs-connection.ua-relation-apercue > .djs-visual > path {
+  stroke-width: 2px !important;
 }
 
-.ua-editeur .djs-connection.selected > .ua-halo-relation,
-.ua-editeur .djs-connection.ua-relation-apercue > .ua-halo-relation {
-  visibility: visible;
+.ua-editeur .djs-container:not(.ua-export-en-cours) .djs-connection.selected > .djs-visual > path {
+  stroke-width: 3px !important;
 }
 
-.ua-editeur .djs-connection.ua-relation-apercue:not(.selected) > .ua-halo-relation {
-  stroke-opacity: 0.15;
+/* A drag on the drawing never selects its texts as page text (the
+   labels are edited in a separate field, not in the SVG). */
+.ua-editeur .djs-container svg {
+  -webkit-user-select: none;
+  user-select: none;
 }
 
 /* --- toolbox -------------------------------------------------------- */
