@@ -3,6 +3,28 @@
 Versionnage sémantique. Le paquet est publié sur PyPI
 (`pip install urban-archimate==x.y.z`) à chaque étiquette `vx.y.z`.
 
+## 0.9.1 — 11 décembre 2026
+
+- **Correctif : une relation survolée ou sélectionnée ne suivait plus
+  ses éléments.** Depuis la 0.9.0, après le survol ou la sélection
+  d'une relation, déplacer un de ses éléments laissait le trait à son
+  ancienne place (seul le halo suivait). Le halo est retiré : rien ne
+  s'ajoute plus au dessin d'une connexion.
+- **La relation sélectionnée passe en gras**, à la place du halo ;
+  survolée, en demi-gras. Les pointes de flèche gardent leur taille
+  (elles sont désormais dimensionnées en unités du dessin, rendu
+  identique au repos). Ni le gras ni l'ordre de dessin ne passent dans
+  les exports SVG et PNG.
+- **Correctif : la zone de survol et de clic des flèches débordait
+  dans les blocs.** Au chargement, elle allait du centre d'un bloc au
+  centre de l'autre, alors que le trait s'arrête au bord : la souris
+  dans un bloc, près de l'arrivée d'une flèche, survolait ou attrapait
+  la flèche au lieu du bloc. Elle suit maintenant le trait recoupé.
+  Défaut antérieur à la 0.9.0.
+- **Correctif : glisser sur le dessin sélectionnait ses textes** comme
+  du texte de page (surlignage bleu des libellés). Défaut antérieur à
+  la 0.9.0.
+
 ## 0.9.0 — 10 décembre 2026
 
 - **Éléments génériques (maquette).** Une boîte typée rattachée à
