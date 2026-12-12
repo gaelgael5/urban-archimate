@@ -826,7 +826,8 @@ describe('le menu du clic droit et la lecture seule (critères 10, 12)', () => {
     expect(entryOf(element, 'select-all').disabled).toBe(false);
 
     expect([ ...menuOf(element).querySelectorAll('[data-entry]') ].map((entry) => entry.dataset.entry))
-      .toEqual([ 'copy', 'paste', 'select-all' ]);
+      .toEqual([ 'copy', 'paste', 'select-all', 'align' ]);
+    expect(entryOf(element, 'align').disabled).toBe(true);
     expect(entryOf(element, 'copy').textContent).toContain('Ctrl + C');
   });
 

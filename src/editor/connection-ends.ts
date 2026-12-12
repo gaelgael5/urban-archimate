@@ -13,8 +13,9 @@
  * On the moddle connection, the placed ends live in `uaEnds`
  * (`{ source?, cible? }`, each `{ ancre, place }`): set from the file
  * at load, kept up to date by the editor after each change, written
- * back by the save. Blocks are rectangles (the renderer's shape path),
- * so a place on a side is exact.
+ * back by the save; the sides received in the file live in `uaSides`.
+ * Copy and paste carry both. Blocks are rectangles (the renderer's
+ * shape path), so a place on a side is exact.
  */
 
 import type { Anchor } from '../contract/types.ts';
@@ -41,6 +42,18 @@ export interface EndPlace {
 export interface ConnectionEnds {
   source?: EndPlace;
   cible?: EndPlace;
+}
+
+/**
+ * The sides received in the graphics file (`ancre_source` /
+ * `ancre_cible`), with or without a place: kept on the moddle
+ * connection as `uaSides` and written back for an end that is not
+ * placed by hand. A side without a place is not drawn: the end
+ * follows the line toward the center of its block.
+ */
+export interface ConnectionSides {
+  source?: Anchor;
+  cible?: Anchor;
 }
 
 export const ANCHORS: readonly Anchor[] = [ 'gauche', 'droite', 'haut', 'bas' ];
@@ -106,7 +119,7 @@ export function placeOnSide(point: Point, bounds: Bounds): EndPlace {
 }
 
 /** The bounds of a diagram-js shape, or undefined for anything else. */
-function boundsOf(shape: any): Bounds | undefined {
+export function boundsOf(shape: any): Bounds | undefined {
   if (!shape || shape.waypoints || typeof shape.width !== 'number' ||
       typeof shape.height !== 'number') {
     return undefined; // a connection, or no shape at all

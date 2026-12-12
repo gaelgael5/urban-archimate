@@ -13,7 +13,7 @@ import { archimateIdOf, genericIdOf } from '../rules/engine.ts';
 
 import { resolveViewGeometry } from '../model/geometry.ts';
 
-import type { Bounds, ConnectionEnds } from './connection-ends.ts';
+import type { Bounds, ConnectionEnds, ConnectionSides } from './connection-ends.ts';
 import { isAnchor, pointOnSide } from './connection-ends.ts';
 
 export interface BuiltModel {
@@ -351,6 +351,22 @@ function buildView(
 
     if (ends.source || ends.cible) {
       connection.uaEnds = ends;
+    }
+
+    // every side received, placed or not: written back for an end that
+    // is not placed by hand, and carried by copy and paste
+    const sides: ConnectionSides = {};
+
+    if (isAnchor(geometrie.ancre_source)) {
+      sides.source = geometrie.ancre_source;
+    }
+
+    if (isAnchor(geometrie.ancre_cible)) {
+      sides.cible = geometrie.ancre_cible;
+    }
+
+    if (sides.source || sides.cible) {
+      connection.uaSides = sides;
     }
 
     const points = geometrie.points || [];

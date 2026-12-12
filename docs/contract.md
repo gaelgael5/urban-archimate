@@ -159,6 +159,8 @@ The custom element carries the same contract as the
 | `search(texte)` | searches the objects of the diagram by name, or as the `search` delegate decides; returns a promise of `[{ cle, libelle }]` (see below) |
 | `select(cle)` | selects an object on the diagram; returns a promise of a boolean (see below) |
 | `selectAll()` | selects every object of the displayed view, like Ctrl + A; returns how many (see below) |
+| `align(type)` | aligns the selected blocks: `'left'`, `'center'`, `'right'`, `'top'`, `'middle'` or `'bottom'`, like the « Aligner » submenu; returns how many blocks moved (see below) |
+| `distribute(orientation)` | spreads the selected blocks with equal gaps, `'horizontal'` or `'vertical'`; returns how many blocks moved (see below) |
 | `copy()` | keeps the selection for a paste, like Ctrl + C; returns how many objects were copied (see below) |
 | `paste(position?)` | pastes what was copied into the displayed view, like Ctrl + V; returns a promise of the report (see below) |
 | `canPaste()` | tells whether `paste()` would paste (to grey out a host button) |
@@ -272,6 +274,30 @@ empty view, with no model or on an element never put in the page. It
 changes neither the model nor the drawing and works in read-only
 mode.
 
+**Align and distribute: `align(type)`, `distribute(orientation)`.**
+Do the same as the entries of the « Aligner » submenu of the
+right-click menu. They move the selected **blocks** of the displayed
+view — elements, notes and frames; selected relationships and their
+labels are left aside, and arrows follow their blocks. A block drawn
+inside another selected block moves with it, without being aligned on
+its own; a block drawn inside another stays inside after the
+alignment.
+
+- `align(type)` needs at least 2 blocks. `'left'` lines the left edges
+  up on the leftmost one, `'right'` the right edges on the rightmost
+  one, `'top'` and `'bottom'` do the same vertically. `'center'` puts
+  the centres on one vertical line, `'middle'` on one horizontal line:
+  the one through the middle of the box around the blocks.
+- `distribute(orientation)` needs at least 3 blocks. The two outermost
+  blocks stay in place; the others are spread between them, in their
+  order, so that the gaps between neighbours are equal — left to right
+  (`'horizontal'`) or top to bottom (`'vertical'`).
+- Each call is **a single operation**: one undo restores everything,
+  `changed` is emitted once, the selection stays. The method returns
+  how many blocks moved: `0`, changing nothing, with too few blocks,
+  blocks already aligned, in read-only mode or with no model. An
+  unknown name throws a `TypeError`.
+
 **Copy and paste: `copy()`, `paste(position?)`, `canPaste()`.** Copy
 keeps the selection of the displayed view; paste places it in the
 displayed view — another view of the same model, or a view of another
@@ -298,8 +324,11 @@ keys), never duplicates: the component creates no host object.
   is over the drawing, otherwise centered in the visible part (the
   menu pastes at the right-click point). The group keeps its relative
   positions, sizes and nesting — a nesting is kept when the parent is
-  pasted too or already in the view; a relationship pasted with both
-  its ends keeps its bendpoints and the place of its labels.
+  pasted too or already in the view. Each end of a pasted line keeps
+  its side and its place along that side (`ancre_*`, `place_*`), even
+  on an element already in the view; a line pasted with both its ends
+  also keeps its bendpoints and the place of its labels: it is drawn
+  like the copied one, shifted by the move of the group.
   - An element already in the view is not placed a second time: the
     pasted relationships connect to it. A relationship is placed only
     when both its ends are in the view after the paste; otherwise it
@@ -700,9 +729,18 @@ attributes. An empty optional value is not sent.
   element now gets the same outline as in edit mode.
 
 - **Multiple selection**: Shift + click or Ctrl + click (Cmd + click
-  on macOS) adds an element to the selection or removes it; Shift +
-  drag on the background draws a lasso. The following gestures (move,
-  remove from the view) apply to the whole selection.
+  on macOS) adds an element to the selection or removes it. The
+  following gestures (move, align, remove from the view) apply to the
+  whole selection.
+- **Lasso**: Shift + drag, on the background or starting from an
+  object (a frame around a tower of blocks, for instance), draws a
+  selection box — the starting object does not move; on release,
+  the objects it **fully** encloses are added to the selection — an
+  object the box cuts through is not taken. A relationship is taken
+  when the box encloses its whole line, or one of its labels (which
+  selects its relationship); a block drawn inside another is taken on
+  its own when enclosed. Dragging without Shift still scrolls the
+  drawing. Works in read-only mode too.
 - **Select all**: Ctrl + A (Cmd + A on macOS), while the focus is in
   the component, selects every object of the **displayed view** —
   elements, relationships, notes and frames; nothing of the other
@@ -731,7 +769,16 @@ attributes. An empty optional value is not sent.
   window. It offers « Copier » (copy), « Coller » (paste) and « Tout
   sélectionner » (select all), each with its shortcut written next to
   it (« Ctrl + C », « ⌘ C » on macOS…); « Tout sélectionner » is
-  greyed out on an empty view. Right click on an object
+  greyed out on an empty view. Then come, after a line, the
+  « Aligner » (align) submenu: « Aligner à gauche », « Centrer »,
+  « Aligner à droite », a line, « Aligner en haut », « Aligner au
+  milieu », « Aligner en bas », a line, « Distribuer
+  horizontalement », « Distribuer verticalement » (see `align()` and
+  `distribute()`). It opens on hovering or clicking « Aligner », and
+  from the keyboard with the right arrow (the left arrow closes it);
+  « Aligner » is greyed out with fewer than 2 selected blocks and in
+  read-only mode, both « Distribuer » entries with fewer than 3. Right
+  click on an object
   outside the selection: it becomes the selection before the menu
   opens; on an already selected object, or on the background, the
   selection stays. On macOS, Ctrl + click opens this menu and Cmd +

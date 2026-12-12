@@ -14,8 +14,10 @@
  */
 
 import type {
+  AlignType,
   CartographyObject,
   Delegates,
+  DistributeOrientation,
   HydratedModel,
   LoadOptions,
   ObjectKey,
@@ -295,6 +297,27 @@ export class UrbanArchimateElement extends HTMLElement {
    */
   selectAll(): number {
     return this._editor ? this._editor.selectAll() : 0;
+  }
+
+  /**
+   * Lines up the selected blocks of the displayed view, like the
+   * « Aligner » entries of the context menu (see
+   * `UrbanArchimateEditor.align`). Returns how many blocks moved: 0
+   * in read-only mode, with fewer than 2 blocks selected, or when
+   * they are already aligned.
+   */
+  align(type: AlignType): number {
+    return this._editor ? this._editor.align(type) : 0;
+  }
+
+  /**
+   * Spreads the selected blocks evenly, like « Distribuer
+   * horizontalement / verticalement » (see
+   * `UrbanArchimateEditor.distribute`); needs at least 3 blocks.
+   * Returns how many blocks moved.
+   */
+  distribute(orientation: DistributeOrientation): number {
+    return this._editor ? this._editor.distribute(orientation) : 0;
   }
 
   /**

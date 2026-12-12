@@ -13,6 +13,8 @@
 
 import type { Generic, ObjectKey } from '../contract/types.ts';
 
+import type { ConnectionEnds, ConnectionSides } from './connection-ends.ts';
+
 /**
  * A copied node: an element of the host, a note, a group frame or a
  * generic element.
@@ -65,6 +67,15 @@ export interface ClipRelation {
 
   /** Stored label positions (relative to the line), by rank. */
   labels?: Record<string, unknown>;
+
+  /**
+   * Ends placed by hand: side and place along it (`ancre_*` and
+   * `place_*`). Absent from a clip written by an older bundle.
+   */
+  ends?: ConnectionEnds;
+
+  /** Sides of the ends received in the file (`ancre_*`). */
+  sides?: ConnectionSides;
 }
 
 /**
@@ -85,6 +96,12 @@ export interface ClipLink {
 
   /** Stored label positions (relative to the line), by rank. */
   labels?: Record<string, unknown>;
+
+  /** Ends placed by hand (see `ClipRelation.ends`). */
+  ends?: ConnectionEnds;
+
+  /** Sides of the ends received in the file. */
+  sides?: ConnectionSides;
 }
 
 export interface Clip {
@@ -182,6 +199,23 @@ function nameOf(businessObject: any): string {
  */
 function hostOf(shape: any): any {
   return shape.host && isNode(shape.host) ? shape.host : null;
+}
+
+/**
+ * Copies the ends of a line as the save would write them: the ends
+ * placed by hand (`uaEnds`) and the sides received (`uaSides`).
+ */
+function copyEnds(viewConnection: any, copied: ClipRelation | ClipLink): void {
+  const ends: ConnectionEnds | undefined = viewConnection.uaEnds;
+  const sides: ConnectionSides | undefined = viewConnection.uaSides;
+
+  if (ends && (ends.source || ends.cible)) {
+    copied.ends = structuredClone(ends);
+  }
+
+  if (sides && (sides.source || sides.cible)) {
+    copied.sides = structuredClone(sides);
+  }
 }
 
 function depthOf(shape: any): number {
@@ -376,6 +410,8 @@ export function clipOf(selected: any[], viewElements: any[]): Clip {
       relation.labels = structuredClone(businessObject.uaLabels);
     }
 
+    copyEnds(businessObject, relation);
+
     relations.push(relation);
   }
 
@@ -400,6 +436,8 @@ export function clipOf(selected: any[], viewElements: any[]): Clip {
     if (businessObject.uaLabels && Object.keys(businessObject.uaLabels).length) {
       link.labels = structuredClone(businessObject.uaLabels);
     }
+
+    copyEnds(businessObject, link);
 
     return link;
   });

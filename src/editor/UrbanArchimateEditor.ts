@@ -7,6 +7,7 @@ import CanvasCreateModule from '../../lib/features/canvas-create/index.js';
 import ArchimateContextPadModule from '../../lib/features/context-pad/index.js';
 import CopyPasteModule from '../../lib/features/copy-paste/index.js';
 import ReplacePreviewModule from '../../lib/features/replace-preview/index.js';
+import LassoToolModule from 'diagram-js/lib/features/lasso-tool/index.js';
 
 import { isMac } from 'diagram-js/lib/util/Mouse.js';
 
@@ -14,7 +15,7 @@ import EditingModule from './editing-module.ts';
 import ImportCropModule from './import-crop-module.ts';
 import LabelHighlightModule from './label-highlight.ts';
 import { makeResizablePanel } from './resize.ts';
-import { ContextMenu, type ContextMenuEntry } from './context-menu.ts';
+import { ContextMenu, type ContextMenuEntry, type ContextMenuItem } from './context-menu.ts';
 import { Notice } from './notice.ts';
 import {
   clipOf,
@@ -22,8 +23,20 @@ import {
   readClip,
   writeClip,
   type Clip,
+  type ClipLink,
   type ClipRelation
 } from './clipboard.ts';
+import { boundsOf, pointOnSide, type EndPlace } from './connection-ends.ts';
+import {
+  ALIGN_MIN,
+  ALIGN_TYPES,
+  DISTRIBUTE_MIN,
+  DISTRIBUTE_ORIENTATIONS,
+  alignmentDeltas,
+  distributionDeltas,
+  type AlignType,
+  type DistributeOrientation
+} from './align.ts';
 import { absorbPasteTypes, checkPasteResult, reportLines } from './paste.ts';
 
 import {
@@ -439,9 +452,12 @@ export class UrbanArchimateEditor {
       ReplacePreviewModule
     ]);
 
+    // the lasso (Shift + drag on the drawing) came with the legacy
+    // palette: it is loaded on its own, in both modes (selecting and
+    // copying work in read-only mode too)
     const editingModules = (modeler.prototype._modules as any[])
       .filter((module) => !excluded.has(module))
-      .concat([ EditingModule, ImportCropModule, LabelHighlightModule ]);
+      .concat([ EditingModule, ImportCropModule, LabelHighlightModule, LassoToolModule ]);
 
     // labels drawn in the diagram follow the host theme
     // (--ua-police-diagramme); the renderer also measures text with this
@@ -455,7 +471,7 @@ export class UrbanArchimateEditor {
     this._viewer = this._readOnly
       ? new (NavigatedViewer as any)({
         container: this._canvasHost,
-        additionalModules: [ ImportCropModule, LabelHighlightModule ],
+        additionalModules: [ ImportCropModule, LabelHighlightModule, LassoToolModule ],
         textRenderer,
         archimateNotation
       })
@@ -2118,6 +2134,117 @@ export class UrbanArchimateEditor {
     return viewElementsOf(this._viewer).filter((element) => !element.labelTarget);
   }
 
+  // -------------------------------------------------------------------------
+  // Align and distribute
+  // -------------------------------------------------------------------------
+
+  /**
+   * Lines up the selected blocks (elements, notes, frames, generic
+   * elements) of the displayed view, as one operation (one undo, one
+   * `changed`): `left` / `right` / `top` / `bottom` on the outermost
+   * edge of the selection, `center` / `middle` on its middle. Lines
+   * and labels of the selection are left out: lines follow their
+   * blocks. A block drawn in another selected block moves with it; a
+   * block drawn in another one stays drawn in it.
+   *
+   * Returns how many blocks moved: 0 in read-only mode, with fewer
+   * than 2 blocks selected, or when they are already aligned (then no
+   * operation, no event).
+   */
+  align(type: AlignType): number {
+    if (!ALIGN_TYPES.includes(type)) {
+      throw new TypeError(
+        `align : « ${ type } » n'est pas un alignement (${ ALIGN_TYPES.join(', ') })`);
+    }
+
+    const nodes = this._alignableNodes();
+
+    if (nodes.length < ALIGN_MIN) {
+      return 0;
+    }
+
+    return this._moveNodes(nodes, alignmentDeltas(nodes, type));
+  }
+
+  /**
+   * Spreads the selected blocks evenly (`horizontal` or `vertical`),
+   * as one operation: the two outermost blocks stay, the gaps between
+   * neighbours become equal. Same blocks as `align`; needs at least 3.
+   * Returns how many blocks moved (0 in read-only mode, or when
+   * nothing moves).
+   */
+  distribute(orientation: DistributeOrientation): number {
+    if (!DISTRIBUTE_ORIENTATIONS.includes(orientation)) {
+      throw new TypeError(
+        `distribute : « ${ orientation } » n'est pas une direction ` +
+        `(${ DISTRIBUTE_ORIENTATIONS.join(', ') })`);
+    }
+
+    const nodes = this._alignableNodes();
+
+    if (nodes.length < DISTRIBUTE_MIN) {
+      return 0;
+    }
+
+    return this._moveNodes(nodes, distributionDeltas(nodes, orientation));
+  }
+
+  /**
+   * The blocks of the selection that align and distribute move: no
+   * line, no label, and no block drawn in another selected block (it
+   * moves with that one). Nothing in read-only mode.
+   */
+  private _alignableNodes(): any[] {
+    if (this._readOnly || !this._hydrated || !this._built) {
+      return [];
+    }
+
+    const nodes = this._viewer.get('selection').get().filter((element: any) =>
+      !element.waypoints && !element.labelTarget && element.businessObject &&
+      element.businessObject.hostNodeId !== undefined);
+
+    const selected = new Set(nodes);
+
+    return nodes.filter((node: any) => {
+      for (let host = node.host; host; host = host.host) {
+        if (selected.has(host)) {
+          return false;
+        }
+      }
+
+      return true;
+    });
+  }
+
+  /**
+   * Moves each node by its delta, in one command. What is drawn in a
+   * node moves with it; a node drawn in another one is moved back into
+   * it, as a drag inside it does (moved alone, it would leave it).
+   */
+  private _moveNodes(nodes: any[], deltas: { x: number, y: number }[]): number {
+    const moves = nodes
+      .map((node, index) => ({ node, delta: deltas[ index ] }))
+      .filter(({ delta }) => delta.x || delta.y);
+
+    if (!moves.length) {
+      return 0;
+    }
+
+    const modeling = this._viewer.get('modeling');
+
+    runGrouped(this._viewer.get('commandStack'), () => {
+      for (const { node, delta } of moves) {
+        if (node.host) {
+          modeling.moveElements([ node ], delta, node.host, { attach: true });
+        } else {
+          modeling.moveElements([ node ], delta, node.parent);
+        }
+      }
+    });
+
+    return moves.length;
+  }
+
   /**
    * Ctrl + A, Ctrl + C, Ctrl + V (Cmd on macOS) and the context menu
    * of the drawing, in edit and read-only modes alike (paste does
@@ -2267,7 +2394,7 @@ export class UrbanArchimateEditor {
   }
 
   /** Entries of the context menu, computed each time it opens. */
-  private _contextMenuEntries(): ContextMenuEntry[] {
+  private _contextMenuEntries(): ContextMenuItem[] {
     const mac = isMac();
     const selection = this._viewer.get('selection');
 
@@ -2298,8 +2425,55 @@ export class UrbanArchimateEditor {
         run: () => {
           this.selectAll();
         }
-      }
+      },
+      { separator: true },
+      this._alignMenuEntry()
     ];
+  }
+
+  /**
+   * « Aligner »: its submenu lines up (2 blocks or more) or spreads
+   * evenly (3 or more) the selected blocks. Greyed out in read-only
+   * mode and below 2 blocks.
+   */
+  private _alignMenuEntry(): ContextMenuEntry {
+    const count = this._alignableNodes().length;
+
+    const align = (id: AlignType, label: string): ContextMenuEntry => ({
+      id: `align-${ id }`,
+      label,
+      disabled: count < ALIGN_MIN,
+      run: () => {
+        this.align(id);
+      }
+    });
+
+    const distribute = (id: DistributeOrientation, label: string): ContextMenuEntry => ({
+      id: `distribute-${ id }`,
+      label,
+      disabled: count < DISTRIBUTE_MIN,
+      run: () => {
+        this.distribute(id);
+      }
+    });
+
+    return {
+      id: 'align',
+      label: 'Aligner',
+      disabled: count < ALIGN_MIN,
+      entries: [
+        align('left', 'Aligner à gauche'),
+        align('center', 'Centrer'),
+        align('right', 'Aligner à droite'),
+        { separator: true },
+        align('top', 'Aligner en haut'),
+        align('middle', 'Aligner au milieu'),
+        align('bottom', 'Aligner en bas'),
+        { separator: true },
+        distribute('horizontal', 'Distribuer horizontalement'),
+        distribute('vertical', 'Distribuer verticalement')
+      ]
+    };
   }
 
   // -------------------------------------------------------------------------
@@ -2825,43 +2999,62 @@ export class UrbanArchimateEditor {
         y: shape.y + shape.height / 2
       });
 
-      // both ends pasted together, by the same move: the line keeps
-      // its copied path, and its labels their place along it
-      const keepCopiedPath = (
-          connection: any,
-          copied: { sourceNode?: number, targetNode?: number,
-            bendpoints: { x: number, y: number }[], labels?: Record<string, unknown> }
-      ) => {
+      // the copied line: each end keeps its side and its place along
+      // it (`ancre_*`, `place_*`), wherever its block is now; when both
+      // ends were pasted together, by the same move, the line keeps its
+      // copied bendpoints too, and its labels their place along it
+      const keepCopiedPath = (connection: any, copied: ClipRelation | ClipLink) => {
         const source = copied.sourceNode !== undefined ? resolved[ copied.sourceNode ] : null;
         const target = copied.targetNode !== undefined ? resolved[ copied.targetNode ] : null;
 
-        if (!(source && target && source.pasted && target.pasted &&
+        const together = !!(source && target && source.pasted && target.pasted &&
             source.dx === target.dx && source.dy === target.dy &&
-            connection.source === source.shape && connection.target === target.shape)) {
-          return;
+            connection.source === source.shape && connection.target === target.shape);
+
+        const viewConnection = connection.businessObject;
+        const ends = copied.ends || {};
+
+        if (ends.source || ends.cible) {
+          viewConnection.uaEnds = structuredClone(ends);
         }
 
-        if (copied.bendpoints.length && docking) {
+        if (copied.sides && (copied.sides.source || copied.sides.cible)) {
+          viewConnection.uaSides = structuredClone(copied.sides);
+        }
+
+        const bendpoints = together
+          ? copied.bendpoints.map((point) => ({
+            x: point.x + source!.dx,
+            y: point.y + source!.dy
+          }))
+          : [];
+
+        // without placed end nor bendpoint, the line from center to
+        // center drawn by the placement is the copied one
+        if ((ends.source || ends.cible || bendpoints.length) && docking) {
+          const endPoint = (shape: any, end: EndPlace | undefined) => {
+            const bounds = end && boundsOf(shape);
+
+            return bounds ? pointOnSide(bounds, end!) : middle(shape);
+          };
+
           const waypoints = [
-            middle(connection.source),
-            ...copied.bendpoints.map((point) => ({
-              x: point.x + source.dx,
-              y: point.y + source.dy
-            })),
-            middle(connection.target)
+            endPoint(connection.source, ends.source),
+            ...bendpoints,
+            endPoint(connection.target, ends.cible)
           ];
 
           modeling.updateWaypoints(connection, docking.getCroppedWaypoints({
             type: connection.type,
-            businessObject: connection.businessObject,
+            businessObject: viewConnection,
             source: connection.source,
             target: connection.target,
             waypoints
           }));
         }
 
-        if (copied.labels) {
-          connection.businessObject.uaLabels = structuredClone(copied.labels);
+        if (together && copied.labels) {
+          viewConnection.uaLabels = structuredClone(copied.labels);
         }
       };
 
