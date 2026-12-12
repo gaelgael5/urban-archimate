@@ -366,8 +366,22 @@ export interface LabelGeometry {
 
 /** Geometry of a connection. */
 export interface ConnectionGeometry {
+  /** Side of the source block touched by the line. */
   ancre_source?: Anchor;
+
+  /** Side of the target block touched by the line. */
   ancre_cible?: Anchor;
+
+  /**
+   * Place of the source end along its side `ancre_source`, from 0 to 1
+   * (left to right on `haut` and `bas`, top to bottom on `gauche` and
+   * `droite`). Written for an end placed by hand only; absent, the end
+   * follows the line toward the center of the block.
+   */
+  place_source?: number;
+
+  /** Place of the target end along its side `ancre_cible` (same rules). */
+  place_cible?: number;
 
   /** Intermediate waypoints. */
   points?: { x: number, y: number }[];
@@ -672,8 +686,19 @@ export interface ConnectResult {
 }
 
 // ---------------------------------------------------------------------------
-// Save
+// Load and save
 // ---------------------------------------------------------------------------
+
+/** Options of `loadModel`. */
+export interface LoadOptions {
+
+  /**
+   * Id of the view to open (e.g. the view being edited, when the host
+   * reloads the model after a save). Absent: the first view. Unknown:
+   * the first view, and a `vue-a-ouvrir-inconnue` warning.
+   */
+  vue?: string;
+}
 
 /** What the save method returns; the host writes the files. */
 export interface SaveResult {

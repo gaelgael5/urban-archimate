@@ -49,6 +49,18 @@ vues:
 - Le **graphique** ne contient que le dessin : positions absolues ou
   relatives à un autre nœud (`relatif`/`dx`/`dy`), tailles (`l`/`h`),
   ancres, coudes (`points`), position des textes (`libelle`).
+- **Bouts de flèche placés à la main.** Quand on fait glisser le bout
+  d'une flèche le long du côté d'un bloc (ou qu'on déplace son premier
+  ou son dernier segment), le graphique de la connexion garde le côté
+  touché (`ancre_source` / `ancre_cible` : `gauche`, `droite`, `haut`,
+  `bas`) et la place le long de ce côté (`place_source` /
+  `place_cible`, de 0 à 1 : de gauche à droite en haut et en bas, de
+  haut en bas à gauche et à droite). Au chargement, le bout est dessiné
+  à cette place. Une place exige son côté. Un bout jamais placé
+  n'enregistre pas de place : il suit la ligne vers le centre du bloc,
+  et un côté seul (`ancre_*` sans `place_*`) ne le déplace pas ;
+  `save()` le rend tel qu'il a été reçu. Le fichier ne change donc que
+  pour les flèches dont on a déplacé un bout.
 - Les **relations sont des objets** : mêmes documents, avec `source`
   et `cible` en plus.
 - L'exemple complet du dépôt :
@@ -130,7 +142,7 @@ L'élément personnalisé porte le même contrat que la façade
 | Méthode | Rôle |
 |---|---|
 | `delegates` (propriété) | les fonctions fournies par l'hôte |
-| `loadModel(modele)` | charge un modèle hydraté (objet ou texte YAML) ; rend les avertissements |
+| `loadModel(modele, options?)` | charge un modèle hydraté (objet ou texte YAML) et ouvre la vue `options.vue` (absente ou inconnue : la première, une vue inconnue est signalée par l'avertissement `vue-a-ouvrir-inconnue`) ; rend les avertissements |
 | `save()` | rend `{ modele, graphique, nouvellesRelations }` |
 | `updateObject(objet)` | met à jour un objet déjà chargé, sans rechargement |
 | `refreshToolbox()` | redemande la boîte à outils immédiatement |
@@ -385,6 +397,11 @@ Un élément **jamais mis dans la page** peut charger un modèle :
 que l'élément est attaché, et il s'exporte entre-temps. Un élément
 retiré puis remis dans la page recrée son éditeur avec le dernier
 modèle chargé.
+
+Pour **recharger un modèle après l'avoir enregistré** sans repasser
+par la première vue, l'hôte passe la vue affichée (celle du dernier
+événement `vue-changed`, ou celle qu'il a ouverte) :
+`loadModel(modele, { vue: vueId })`.
 
 | Événement | Quand | `detail` |
 |---|---|---|

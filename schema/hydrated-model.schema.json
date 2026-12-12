@@ -257,6 +257,8 @@
       "properties": {
         "ancre_source": { "enum": [ "gauche", "droite", "haut", "bas" ] },
         "ancre_cible": { "enum": [ "gauche", "droite", "haut", "bas" ] },
+        "place_source": { "type": "number", "minimum": 0, "maximum": 1 },
+        "place_cible": { "type": "number", "minimum": 0, "maximum": 1 },
         "points": {
           "type": "array",
           "items": {
@@ -275,6 +277,10 @@
           "propertyNames": { "pattern": "^[1-9][0-9]*$" },
           "additionalProperties": { "$ref": "#/$defs/geometrieLibelle" }
         }
+      },
+      "dependentRequired": {
+        "place_source": [ "ancre_source" ],
+        "place_cible": [ "ancre_cible" ]
       },
       "additionalProperties": false
     },
