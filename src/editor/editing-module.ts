@@ -30,6 +30,8 @@ import {
   writeLabelGeometry
 } from './connection-labels.ts';
 
+import { syncConnectionEnds } from './connection-ends.ts';
+
 /** Set by the editor facade: receives (sourceShape, targetShape). */
 export interface ConnectRequestHandler {
   (source: any, target: any): void;
@@ -338,17 +340,36 @@ function UaPrimaryClickSelection(
 
 UaPrimaryClickSelection.$inject = [ 'eventBus', 'selection', 'canvas' ];
 
+/**
+ * Keeps the ends placed by hand (`uaEnds` of the moddle connection,
+ * written by the save) in step with the drawing. Read once a whole
+ * change is done — undo and redo included — so the blocks and the
+ * lines are both in their final place.
+ */
+function UaConnectionEndsBehavior(this: any, eventBus: any) {
+  eventBus.on('elements.changed', (event: any) => {
+    for (const element of event.elements || []) {
+      if (element.waypoints) {
+        syncConnectionEnds(element);
+      }
+    }
+  });
+}
+
+UaConnectionEndsBehavior.$inject = [ 'eventBus' ];
+
 export default {
   __depends__: [ ContextPadModule ],
   __init__: [
     'uaContextPadProvider', 'uaConnectBehavior', 'uaReconnectRule',
     'uaLabelGeometryBehavior', 'uaLabelResizeBehavior',
-    'uaPrimaryClickSelection'
+    'uaPrimaryClickSelection', 'uaConnectionEndsBehavior'
   ],
   uaContextPadProvider: [ 'type', UaContextPadProvider ],
   uaConnectBehavior: [ 'type', UaConnectBehavior ],
   uaReconnectRule: [ 'type', UaReconnectRule ],
   uaLabelGeometryBehavior: [ 'type', UaLabelGeometryBehavior ],
   uaLabelResizeBehavior: [ 'type', UaLabelResizeBehavior ],
-  uaPrimaryClickSelection: [ 'type', UaPrimaryClickSelection ]
+  uaPrimaryClickSelection: [ 'type', UaPrimaryClickSelection ],
+  uaConnectionEndsBehavior: [ 'type', UaConnectionEndsBehavior ]
 };

@@ -13,6 +13,9 @@ import { archimateIdOf, genericIdOf } from '../rules/engine.ts';
 
 import { resolveViewGeometry } from '../model/geometry.ts';
 
+import type { Bounds, ConnectionEnds } from './connection-ends.ts';
+import { isAnchor, pointOnSide } from './connection-ends.ts';
+
 export interface BuiltModel {
 
   /** The archimate:Model moddle element. */
@@ -333,12 +336,29 @@ function buildView(
       connection.uaLabels = uaLabels;
     }
 
+    // ends placed by hand along a side: drawn there (the import crop
+    // keeps a point already on the outline); the others start from the
+    // block center and are cropped on its outline
+    const ends: ConnectionEnds = {};
+
+    if (isAnchor(geometrie.ancre_source) && typeof geometrie.place_source === 'number') {
+      ends.source = { ancre: geometrie.ancre_source, place: geometrie.place_source };
+    }
+
+    if (isAnchor(geometrie.ancre_cible) && typeof geometrie.place_cible === 'number') {
+      ends.cible = { ancre: geometrie.ancre_cible, place: geometrie.place_cible };
+    }
+
+    if (ends.source || ends.cible) {
+      connection.uaEnds = ends;
+    }
+
     const points = geometrie.points || [];
 
     const waypoints = [
-      centerOf(sourceNode),
+      ends.source ? pointOnSide(boundsOf(sourceNode), ends.source) : centerOf(sourceNode),
       ...points.map((point) => ({ x: point.x, y: point.y })),
-      centerOf(targetNode)
+      ends.cible ? pointOnSide(boundsOf(targetNode), ends.cible) : centerOf(targetNode)
     ].map((point) => moddle.create('archimate:Waypoint', point));
 
     const waypointsNode = moddle.create('archimate:Waypoints', { waypoints });
@@ -375,6 +395,10 @@ function centerOf(node: any): { x: number, y: number } {
     x: Math.round(node.x + node.w / 2),
     y: Math.round(node.y + node.h / 2)
   };
+}
+
+function boundsOf(node: any): Bounds {
+  return { x: node.x, y: node.y, width: node.w, height: node.h };
 }
 
 /** Re-exported for the save path. */

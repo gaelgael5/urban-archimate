@@ -3,6 +3,27 @@
 Versionnage sémantique. Le paquet est publié sur PyPI
 (`pip install urban-archimate==x.y.z`) à chaque étiquette `vx.y.z`.
 
+## 0.10.0 — 12 décembre 2026
+
+- **Correctif : la place du bout d'une flèche le long d'un côté était
+  perdue à l'enregistrement** (ticket b59e8c9e). On pouvait faire
+  glisser le bout d'une flèche le long du côté d'un bloc, mais
+  `save()` ne gardait que le côté reçu au chargement, et le
+  chargement ne le relisait pas : après relecture, le bout revenait
+  sur la ligne vers le centre du bloc.
+- **Nouveaux champs du graphique : `place_source` et `place_cible`**
+  (de 0 à 1 le long du côté `ancre_source` / `ancre_cible`). Ils sont
+  écrits pour un bout placé à la main seulement, avec son côté tel que
+  dessiné, dans chaque vue du modèle, et relus au chargement (en
+  lecture seule aussi). Un graphique sans ces champs s'affiche comme
+  avant, et le fichier ne change que pour les flèches dont on a
+  déplacé un bout. Le schéma `hydrated-model.schema.json` les déclare
+  (une place exige son côté).
+- **`loadModel(modele, { vue })` ouvre directement la vue demandée**,
+  sans passer par la première : un hôte qui recharge le modèle après
+  l'avoir enregistré reste sur la vue en cours. Une vue inconnue ouvre
+  la première, avec l'avertissement `vue-a-ouvrir-inconnue`.
+
 ## 0.9.1 — 11 décembre 2026
 
 - **Correctif : une relation survolée ou sélectionnée ne suivait plus

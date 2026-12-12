@@ -17,6 +17,7 @@ import type {
   CartographyObject,
   Delegates,
   HydratedModel,
+  LoadOptions,
   ObjectKey,
   ObjectMatch,
   PasteReport,
@@ -26,7 +27,7 @@ import type {
 import { UrbanArchimateEditor, type FitOptions } from '../editor/UrbanArchimateEditor.ts';
 import { COMPONENT_STYLES } from './styles.ts';
 
-import { loadHydratedModel } from '../model/load.ts';
+import { loadHydratedModel, vueToOpen } from '../model/load.ts';
 import { applyRules } from '../rules/engine.ts';
 
 import type {
@@ -45,6 +46,7 @@ export class UrbanArchimateElement extends HTMLElement {
   private _root: HTMLElement;
   private _delegates: Delegates = {};
   private _lastInput: string | HydratedModel | null = null;
+  private _lastOptions: LoadOptions = {};
 
   constructor() {
     super();
@@ -72,7 +74,7 @@ export class UrbanArchimateElement extends HTMLElement {
     this._createEditor();
 
     if (this._lastInput) {
-      this._editor!.load(this._lastInput).catch((error) =>
+      this._editor!.load(this._lastInput, this._lastOptions).catch((error) =>
         this._dispatch('error', { message: String(error.message || error) }));
     }
   }
@@ -90,7 +92,7 @@ export class UrbanArchimateElement extends HTMLElement {
       this._createEditor();
 
       if (this._lastInput) {
-        this.loadModel(this._lastInput).catch((error) =>
+        this.loadModel(this._lastInput, this._lastOptions).catch((error) =>
           this._dispatch('error', { message: String(error.message || error) }));
       }
     }
@@ -161,25 +163,34 @@ export class UrbanArchimateElement extends HTMLElement {
   }
 
   /**
-   * Loads a hydrated model (YAML text or object). On an element not
-   * in the page, the model is checked and kept: it is drawn when the
-   * element is attached, and it can be exported meanwhile.
+   * Loads a hydrated model (YAML text or object) and opens the view
+   * `options.vue` (absent or unknown: the first view). On an element
+   * not in the page, the model is checked and kept: it is drawn when
+   * the element is attached, and it can be exported meanwhile.
    */
-  async loadModel(input: string | HydratedModel): Promise<{ warnings: unknown[] }> {
+  async loadModel(
+      input: string | HydratedModel,
+      options: LoadOptions = {}
+  ): Promise<{ warnings: unknown[] }> {
     if (!this._editor) {
       const { model, warnings } = loadHydratedModel(input);
 
       // the rules must apply too: same refusals as an attached load
       applyRules(model);
 
+      // same warning as an attached load for an unknown view
+      vueToOpen(model, options, warnings);
+
       this._lastInput = input;
+      this._lastOptions = options;
 
       return { warnings };
     }
 
-    const result = await this._editor.load(input);
+    const result = await this._editor.load(input, options);
 
     this._lastInput = input;
+    this._lastOptions = options;
 
     return result;
   }

@@ -54,6 +54,18 @@ vues:
   positions relative to another node (`relatif`/`dx`/`dy`), sizes
   (`l`/`h`), anchors, bends (`points`), position of the texts
   (`libelle`).
+- **Arrow ends placed by hand.** When the end of an arrow is dragged
+  along the side of a block (or its first or last segment is moved),
+  the graphics of the connection keep the side it touches
+  (`ancre_source` / `ancre_cible`: `gauche`, `droite`, `haut`, `bas`)
+  and its place along that side (`place_source` / `place_cible`, from
+  0 to 1: left to right on the top and bottom sides, top to bottom on
+  the left and right sides). At load, the end is drawn at that place.
+  A place requires its side. An end never placed stores no place: it
+  follows the line toward the center of the block, and a side alone
+  (`ancre_*` without `place_*`) does not move it; `save()` returns it
+  as received. The file therefore only changes for the arrows whose
+  end was moved.
 - **Relationships are objects**: same documents, with `source` and
   `cible` (target) in addition.
 - The full example of the repository:
@@ -135,7 +147,7 @@ The custom element carries the same contract as the
 | Method | Role |
 |---|---|
 | `delegates` (property) | the functions provided by the host |
-| `loadModel(modele)` | loads a hydrated model (object or YAML text); returns the warnings |
+| `loadModel(modele, options?)` | loads a hydrated model (object or YAML text) and opens the view `options.vue` (absent or unknown: the first one; an unknown view is reported by the `vue-a-ouvrir-inconnue` warning); returns the warnings |
 | `save()` | returns `{ modele, graphique, nouvellesRelations }` |
 | `updateObject(objet)` | updates an already loaded object, without reloading |
 | `refreshToolbox()` | asks for the toolbox again, immediately |
@@ -381,6 +393,11 @@ checks it (same refusals) and keeps it; it is drawn as soon as the
 element is attached, and it can be exported meanwhile. An element
 removed then put back in the page recreates its editor with the last
 model loaded.
+
+To **reload a model after saving it** without going through the first
+view, the host passes the displayed view (the one of the last
+`vue-changed` event, or the one it opened):
+`loadModel(modele, { vue: vueId })`.
 
 | Event | When | `detail` |
 |---|---|---|

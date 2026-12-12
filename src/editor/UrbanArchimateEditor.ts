@@ -45,6 +45,7 @@ import type {
   Generic,
   HydratedModel,
   LinkEnd,
+  LoadOptions,
   ModelIssue,
   ModelView,
   ObjectKey,
@@ -57,7 +58,7 @@ import type {
 
 import { OBJECT_KEY_PATTERN } from '../contract/types.ts';
 
-import { loadHydratedModel } from '../model/load.ts';
+import { loadHydratedModel, vueToOpen } from '../model/load.ts';
 import { applyRules } from '../rules/engine.ts';
 import { exportExchange } from '../exchange/export.ts';
 
@@ -618,9 +619,14 @@ export class UrbanArchimateEditor {
 
   /**
    * Loads a hydrated model (YAML text or object), applies the rules
-   * and renders the first view. Returns the load warnings.
+   * and renders the view `options.vue` — the first view when absent or
+   * unknown (an unknown view is reported in the warnings). Returns the
+   * load warnings.
    */
-  async load(input: string | HydratedModel): Promise<{ warnings: ModelIssue[] }> {
+  async load(
+      input: string | HydratedModel,
+      options: LoadOptions = {}
+  ): Promise<{ warnings: ModelIssue[] }> {
     const { model, warnings } = loadHydratedModel(input);
 
     const ir = applyRules(model);
@@ -629,13 +635,18 @@ export class UrbanArchimateEditor {
 
     const built = buildModdleModel(moddle, model, ir);
 
+    // the view to open first: asked by the host (e.g. the view being
+    // edited, after a save and a reload), or the first one
+    const firstVue = vueToOpen(model, options, warnings);
+    const firstView = firstVue ? built.viewsByVueId.get(firstVue.id) : undefined;
+
     // the menu and the last message belong to the previous model
     this._contextMenu.close();
     this._notice.hide();
 
     this._importing = true;
     try {
-      await this._viewer.importModel(built.model, undefined, built.elementsById);
+      await this._viewer.importModel(built.model, firstView, built.elementsById);
 
       if (typeof this._viewer._collectIds === 'function') {
         this._viewer._collectIds(built.model, { elementsById: built.elementsById });
@@ -647,7 +658,7 @@ export class UrbanArchimateEditor {
     this._hydrated = model;
     this._built = built;
     this._snapshot = snapshotOf(model);
-    this._currentVue = (model.vues && model.vues[ 0 ]) || null;
+    this._currentVue = firstVue;
     this._newRelationships = [];
 
     // the initial import fired import.render.complete before the
