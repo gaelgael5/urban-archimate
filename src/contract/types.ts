@@ -686,6 +686,20 @@ export interface ConnectResult {
 }
 
 // ---------------------------------------------------------------------------
+// Align and distribute
+// ---------------------------------------------------------------------------
+
+/**
+ * How `align` lines up the selected blocks: on the left, right, top
+ * or bottom edge of the selection, or centered on its middle
+ * (`center` horizontally, `middle` vertically).
+ */
+export type AlignType = 'left' | 'center' | 'right' | 'top' | 'middle' | 'bottom';
+
+/** Along which axis `distribute` spreads the selected blocks evenly. */
+export type DistributeOrientation = 'horizontal' | 'vertical';
+
+// ---------------------------------------------------------------------------
 // Load and save
 // ---------------------------------------------------------------------------
 

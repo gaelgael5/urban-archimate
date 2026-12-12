@@ -154,6 +154,8 @@ L'élément personnalisé porte le même contrat que la façade
 | `search(texte)` | cherche les objets du diagramme par leur nom, ou comme le décide le délégué `search` ; rend une promesse de `[{ cle, libelle }]` (voir ci-dessous) |
 | `select(cle)` | sélectionne un objet sur le diagramme ; rend une promesse de booléen (voir ci-dessous) |
 | `selectAll()` | sélectionne tous les objets de la vue affichée, comme Ctrl + A ; rend leur nombre (voir ci-dessous) |
+| `align(type)` | aligne les blocs sélectionnés : `'left'`, `'center'`, `'right'`, `'top'`, `'middle'` ou `'bottom'`, comme le sous-menu « Aligner » ; rend le nombre de blocs déplacés (voir ci-dessous) |
+| `distribute(orientation)` | répartit les blocs sélectionnés à écarts égaux, `'horizontal'` ou `'vertical'` ; rend le nombre de blocs déplacés (voir ci-dessous) |
 | `copy()` | retient la sélection pour un collage, comme Ctrl + C ; rend le nombre d'objets copiés (voir ci-dessous) |
 | `paste(position?)` | colle ce qui est copié dans la vue affichée, comme Ctrl + V ; rend une promesse du compte rendu (voir ci-dessous) |
 | `canPaste()` | dit si `paste()` collerait (pour griser un bouton de l'hôte) |
@@ -270,6 +272,32 @@ méthode rend le nombre d'objets sélectionnés : `0`, sans événement,
 sur une vue vide, sans modèle ou sur un élément jamais mis dans la
 page. Elle ne modifie ni le modèle ni le dessin et marche en lecture
 seule.
+
+**Aligner et distribuer : `align(type)`, `distribute(orientation)`.**
+Font la même chose que les entrées du sous-menu « Aligner » du clic
+droit. Elles déplacent les **blocs** sélectionnés de la vue affichée
+— éléments, notes et cadres ; les relations et leurs étiquettes
+sélectionnées sont laissées de côté, et les flèches suivent leurs
+blocs. Un bloc dessiné dans un autre bloc sélectionné bouge avec lui,
+sans être aligné à part ; un bloc dessiné dans un autre reste dedans
+après l'alignement.
+
+- `align(type)` demande au moins 2 blocs. `'left'` cale les bords
+  gauches sur le plus à gauche, `'right'` les bords droits sur le
+  plus à droite, `'top'` et `'bottom'` font de même en hauteur.
+  `'center'` met les centres sur une même verticale, `'middle'` sur
+  une même horizontale : celle du milieu du cadre qui entoure les
+  blocs.
+- `distribute(orientation)` demande au moins 3 blocs. Les deux blocs
+  des extrémités restent en place ; les autres sont répartis entre
+  eux, dans leur ordre, pour que les écarts entre blocs voisins soient
+  égaux — de gauche à droite (`'horizontal'`) ou de haut en bas
+  (`'vertical'`).
+- Chaque appel est **une seule opération** : une annulation remet
+  tout, `changed` part une fois, la sélection reste. La méthode rend
+  le nombre de blocs déplacés : `0`, sans rien changer, avec trop peu
+  de blocs, des blocs déjà alignés, en lecture seule ou sans modèle.
+  Un nom inconnu lève une `TypeError`.
 
 **Copier et coller : `copy()`, `paste(position?)`, `canPaste()`.**
 Copier retient la sélection de la vue affichée ; coller la pose dans
@@ -722,9 +750,18 @@ attributs de base. Une valeur facultative vide n'est pas envoyée.
   qu'en édition.
 
 - **Sélection multiple** : Maj + clic ou Ctrl + clic (Cmd + clic sur
-  macOS) ajoute un élément à la sélection ou l'en retire ; Maj +
-  glisser sur le fond dessine un lasso. Les gestes qui suivent
-  (déplacer, retirer de la vue) s'appliquent à toute la sélection.
+  macOS) ajoute un élément à la sélection ou l'en retire. Les gestes
+  qui suivent (déplacer, aligner, retirer de la vue) s'appliquent à
+  toute la sélection.
+- **Lasso** : Maj + glisser, sur le fond ou en partant d'un objet
+  (un cadre autour d'une tour de blocs, par exemple), dessine un
+  cadre de sélection — l'objet de départ ne bouge pas ; au lâcher,
+  les objets qu'il entoure **en entier** s'ajoutent à la sélection —
+  un objet que le cadre coupe n'est pas pris. Une relation est prise
+  quand le cadre entoure toute sa ligne, ou une de ses étiquettes
+  (qui sélectionne sa relation) ; un bloc dessiné dans un autre est
+  pris seul quand il est entouré. Glisser sans Maj fait toujours
+  défiler le dessin. Marche aussi en lecture seule.
 - **Tout sélectionner** : Ctrl + A (Cmd + A sur macOS), quand le
   focus est dans le composant, sélectionne tous les objets de la **vue
   affichée** — éléments, relations, notes et cadres ; rien des autres
@@ -755,7 +792,16 @@ attributs de base. Une valeur facultative vide n'est pas envoyée.
   fenêtre. Il propose « Copier », « Coller » et « Tout
   sélectionner », chacune avec son raccourci écrit à côté (« Ctrl +
   C », « ⌘ C » sur macOS…) ; « Tout sélectionner » est grisée sur une
-  vue vide. Clic droit sur un objet hors de la sélection : il
+  vue vide. Viennent ensuite, après un trait, le sous-menu
+  « Aligner » : « Aligner à gauche », « Centrer », « Aligner à
+  droite », un trait, « Aligner en haut », « Aligner au milieu »,
+  « Aligner en bas », un trait, « Distribuer horizontalement »,
+  « Distribuer verticalement » (voir `align()` et `distribute()`).
+  Il s'ouvre au survol ou au clic de « Aligner », et au clavier par
+  la flèche droite (la flèche gauche le referme) ; « Aligner » est
+  grisé avec moins de 2 blocs sélectionnés et en lecture seule, les
+  deux « Distribuer » le sont avec moins de 3. Clic droit sur un
+  objet hors de la sélection : il
   devient la sélection avant l'ouverture du menu ; sur un objet déjà
   sélectionné, ou sur le fond, la sélection reste. Sur macOS, Ctrl +
   clic ouvre ce menu et Cmd + clic ajoute toujours à la sélection. Le

@@ -3,6 +3,29 @@
 Versionnage sémantique. Le paquet est publié sur PyPI
 (`pip install urban-archimate==x.y.z`) à chaque étiquette `vx.y.z`.
 
+## 0.11.0 — 12 décembre 2026
+
+- **Lasso : Maj + glisser**, sur le fond du dessin ou en partant
+  d'un objet (qui ne bouge pas). Un cadre suit le pointeur ; au
+  lâcher, les objets qu'il entoure **en entier** s'ajoutent à la
+  sélection — un objet que le cadre coupe n'est pas pris. Entourer une
+  étiquette de flèche sélectionne sa relation : on attrape d'un geste
+  une tour de blocs avec ses flèches et leurs étiquettes. Glisser le
+  fond sans Maj fait toujours défiler le dessin. Marche aussi en
+  lecture seule.
+- **Sous-menu « Aligner » dans le menu du clic droit** : « Aligner à
+  gauche », « Centrer », « Aligner à droite », puis « Aligner en
+  haut », « Aligner au milieu », « Aligner en bas », puis « Distribuer
+  horizontalement », « Distribuer verticalement ». Il agit sur les
+  blocs sélectionnés (éléments, notes, cadres), en une seule
+  opération à annuler ; les flèches suivent, un bloc dessiné dans un
+  autre y reste. Aligner demande 2 blocs, distribuer 3 : en dessous,
+  l'entrée est grisée. L'hôte a les mêmes gestes par les nouvelles
+  méthodes `align(type)` et `distribute(orientation)`.
+- Le menu du clic droit sait maintenant afficher des sous-menus et des
+  traits de séparation (souris et clavier : flèche droite pour ouvrir,
+  flèche gauche pour revenir).
+
 ## 0.10.1 — 12 décembre 2026
 
 - **Correctif : une vue collée perdait le côté et la place des bouts

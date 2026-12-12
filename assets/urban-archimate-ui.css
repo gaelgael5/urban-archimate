@@ -488,6 +488,24 @@
   color: var(--ua-texte-secondaire);
 }
 
+/* an entry whose submenu is open stays lit while the pointer is in
+   the submenu */
+.ua-context-menu-entry.ua-context-menu-entry-open:not(:disabled) {
+  background: var(--ua-accent-fond);
+  color: var(--ua-accent-fond-texte);
+}
+
+.ua-context-menu-arrow {
+  font-size: 1rem;
+  line-height: 1;
+}
+
+.ua-context-menu-separator {
+  height: 1px;
+  margin: 4px 2px;
+  background: var(--ua-bordure-forte);
+}
+
 /* --- message over the drawing (paste report) ------------------------- */
 
 .ua-notice {

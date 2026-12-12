@@ -362,12 +362,32 @@ function UaConnectionEndsBehavior(this: any, eventBus: any) {
 
 UaConnectionEndsBehavior.$inject = [ 'eventBus' ];
 
+/**
+ * The lasso is drawn with Shift + drag only. The lasso module also
+ * brings the « lassoTool » editor action, which the legacy keyboard
+ * bindings put on the L key: it arms a lasso that follows the pointer
+ * until the next click. Removed before the bindings are read
+ * (`editorActions.init`, ahead of their low priority), so L keeps
+ * doing nothing, as before the lasso was loaded.
+ */
+function UaLassoKeyRemoval(this: any, eventBus: any) {
+  eventBus.on('editorActions.init', (event: any) => {
+    const editorActions = event.editorActions;
+
+    if (editorActions.isRegistered('lassoTool')) {
+      editorActions.unregister('lassoTool');
+    }
+  });
+}
+
+UaLassoKeyRemoval.$inject = [ 'eventBus' ];
+
 export default {
   __depends__: [ ContextPadModule ],
   __init__: [
     'uaContextPadProvider', 'uaConnectBehavior', 'uaReconnectRule',
     'uaLabelGeometryBehavior', 'uaLabelResizeBehavior',
-    'uaPrimaryClickSelection', 'uaConnectionEndsBehavior'
+    'uaPrimaryClickSelection', 'uaConnectionEndsBehavior', 'uaLassoKeyRemoval'
   ],
   uaContextPadProvider: [ 'type', UaContextPadProvider ],
   uaConnectBehavior: [ 'type', UaConnectBehavior ],
@@ -375,5 +395,6 @@ export default {
   uaLabelGeometryBehavior: [ 'type', UaLabelGeometryBehavior ],
   uaLabelResizeBehavior: [ 'type', UaLabelResizeBehavior ],
   uaPrimaryClickSelection: [ 'type', UaPrimaryClickSelection ],
-  uaConnectionEndsBehavior: [ 'type', UaConnectionEndsBehavior ]
+  uaConnectionEndsBehavior: [ 'type', UaConnectionEndsBehavior ],
+  uaLassoKeyRemoval: [ 'type', UaLassoKeyRemoval ]
 };
