@@ -3,6 +3,27 @@
 Versionnage sémantique. Le paquet est publié sur PyPI
 (`pip install urban-archimate==x.y.z`) à chaque étiquette `vx.y.z`.
 
+## 0.10.1 — 12 décembre 2026
+
+- **Correctif : une vue collée perdait le côté et la place des bouts
+  de ses flèches** (ticket a92c2cf0). Après Copier puis Coller, les
+  flèches partaient et arrivaient vers le centre des blocs, et
+  `save()` n'écrivait plus `ancre_*` ni `place_*`. Le presse-papiers
+  garde maintenant le côté et la place de chaque bout : la vue collée
+  est dessinée comme la vue copiée, décalée du déplacement du groupe,
+  et reste la même après `save()` puis `loadModel()`. Un bout posé sur
+  un élément déjà dans la vue garde aussi son côté et sa place. Ce
+  qui a été copié avec une version plus ancienne se colle comme avant.
+- **Correctif : glisser un groupe faussait la place enregistrée des
+  étiquettes des flèches.** Après avoir glissé ensemble des blocs et
+  leurs flèches (par exemple tout sélectionner, ou le groupe juste
+  collé, qui reste sélectionné), les étiquettes étaient bien
+  dessinées, mais `save()` les écrivait décalées de tout le
+  déplacement : au rechargement, elles sautaient d'autant. La place
+  d'une étiquette est maintenant lue une fois le changement fini ; une
+  étiquette qu'on n'a ni déplacée ni élargie garde exactement ce qui a
+  été chargé.
+
 ## 0.10.0 — 12 décembre 2026
 
 - **Correctif : la place du bout d'une flèche le long d'un côté était

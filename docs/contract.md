@@ -298,8 +298,11 @@ keys), never duplicates: the component creates no host object.
   is over the drawing, otherwise centered in the visible part (the
   menu pastes at the right-click point). The group keeps its relative
   positions, sizes and nesting — a nesting is kept when the parent is
-  pasted too or already in the view; a relationship pasted with both
-  its ends keeps its bendpoints and the place of its labels.
+  pasted too or already in the view. Each end of a pasted line keeps
+  its side and its place along that side (`ancre_*`, `place_*`), even
+  on an element already in the view; a line pasted with both its ends
+  also keeps its bendpoints and the place of its labels: it is drawn
+  like the copied one, shifted by the move of the group.
   - An element already in the view is not placed a second time: the
     pasted relationships connect to it. A relationship is placed only
     when both its ends are in the view after the paste; otherwise it

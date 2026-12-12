@@ -187,40 +187,21 @@ UaReconnectRule.$inject = [ 'eventBus' ];
  * Keeps the stored geometry of connection labels (uaLabels on the
  * moddle view connection) in step with the drawing:
  *
- * - moving a label writes its {position, dx, dy} relative to the
- *   line (back to nothing when it sits at its default place);
  * - re-routing a line, or moving one of its ends, carries the labels
  *   of rank >= 1 along (the engine's own LabelBehavior already moves
- *   the first label).
+ *   the first label);
+ * - once a whole change is done (undo and redo included), every label
+ *   moved or resized, and every label of a line changed, is written
+ *   relative to its line as drawn now ({position, dx, dy} and its
+ *   width; nothing at its default place and width).
+ *
+ * Only the end of the change is read: moving a group (blocks, lines
+ * and labels together) moves the labels BEFORE their lines, so a
+ * label read at its own move is measured against a line that has not
+ * moved yet, and the save puts it off by the whole move.
  */
 function UaLabelGeometryBehavior(this: any, eventBus: any, modeling: any) {
   (CommandInterceptor as any).call(this, eventBus);
-
-  const syncMovedLabel = (event: any) => {
-    const shape = event.context.shape;
-
-    if (shape && shape.labelTarget && shape.uaRang !== undefined) {
-      writeLabelGeometry(shape.labelTarget, shape);
-    }
-  };
-
-  this.executed([ 'shape.move', 'shape.resize' ], syncMovedLabel);
-  this.reverted([ 'shape.move', 'shape.resize' ], syncMovedLabel);
-
-  // undoing a node move reverts the labels BEFORE the connection
-  // waypoints, so the geometry written then is relative to the
-  // not-yet-reverted midpoint: recompute once the waypoints are back
-  this.reverted(
-    [ 'connection.layout', 'connection.updateWaypoints' ],
-    (event: any) => {
-      const connection = event.context.connection;
-
-      for (const label of (connection && connection.labels) || []) {
-        if (label.uaRang !== undefined && label.parent) {
-          writeLabelGeometry(connection, label);
-        }
-      }
-    });
 
   this.postExecuted(
     [ 'connection.layout', 'connection.updateWaypoints' ],
@@ -248,6 +229,29 @@ function UaLabelGeometryBehavior(this: any, eventBus: any, modeling: any) {
         }
       }
     });
+
+  eventBus.on('elements.changed', (event: any) => {
+    const labels = new Set<any>();
+
+    for (const element of event.elements || []) {
+      if (element.labelTarget && element.uaRang !== undefined) {
+        labels.add(element);
+      } else if (element.waypoints) {
+        for (const label of element.labels || []) {
+          if (label.uaRang !== undefined) {
+            labels.add(label);
+          }
+        }
+      }
+    }
+
+    for (const label of labels) {
+      // a label removed (with its line, or by an undo) stores nothing
+      if (label.parent && label.labelTarget && label.labelTarget.waypoints) {
+        writeLabelGeometry(label.labelTarget, label);
+      }
+    }
+  });
 }
 
 inherits(UaLabelGeometryBehavior, CommandInterceptor as any);

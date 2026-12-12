@@ -22,8 +22,10 @@ import {
   readClip,
   writeClip,
   type Clip,
+  type ClipLink,
   type ClipRelation
 } from './clipboard.ts';
+import { boundsOf, pointOnSide, type EndPlace } from './connection-ends.ts';
 import { absorbPasteTypes, checkPasteResult, reportLines } from './paste.ts';
 
 import {
@@ -2825,43 +2827,62 @@ export class UrbanArchimateEditor {
         y: shape.y + shape.height / 2
       });
 
-      // both ends pasted together, by the same move: the line keeps
-      // its copied path, and its labels their place along it
-      const keepCopiedPath = (
-          connection: any,
-          copied: { sourceNode?: number, targetNode?: number,
-            bendpoints: { x: number, y: number }[], labels?: Record<string, unknown> }
-      ) => {
+      // the copied line: each end keeps its side and its place along
+      // it (`ancre_*`, `place_*`), wherever its block is now; when both
+      // ends were pasted together, by the same move, the line keeps its
+      // copied bendpoints too, and its labels their place along it
+      const keepCopiedPath = (connection: any, copied: ClipRelation | ClipLink) => {
         const source = copied.sourceNode !== undefined ? resolved[ copied.sourceNode ] : null;
         const target = copied.targetNode !== undefined ? resolved[ copied.targetNode ] : null;
 
-        if (!(source && target && source.pasted && target.pasted &&
+        const together = !!(source && target && source.pasted && target.pasted &&
             source.dx === target.dx && source.dy === target.dy &&
-            connection.source === source.shape && connection.target === target.shape)) {
-          return;
+            connection.source === source.shape && connection.target === target.shape);
+
+        const viewConnection = connection.businessObject;
+        const ends = copied.ends || {};
+
+        if (ends.source || ends.cible) {
+          viewConnection.uaEnds = structuredClone(ends);
         }
 
-        if (copied.bendpoints.length && docking) {
+        if (copied.sides && (copied.sides.source || copied.sides.cible)) {
+          viewConnection.uaSides = structuredClone(copied.sides);
+        }
+
+        const bendpoints = together
+          ? copied.bendpoints.map((point) => ({
+            x: point.x + source!.dx,
+            y: point.y + source!.dy
+          }))
+          : [];
+
+        // without placed end nor bendpoint, the line from center to
+        // center drawn by the placement is the copied one
+        if ((ends.source || ends.cible || bendpoints.length) && docking) {
+          const endPoint = (shape: any, end: EndPlace | undefined) => {
+            const bounds = end && boundsOf(shape);
+
+            return bounds ? pointOnSide(bounds, end!) : middle(shape);
+          };
+
           const waypoints = [
-            middle(connection.source),
-            ...copied.bendpoints.map((point) => ({
-              x: point.x + source.dx,
-              y: point.y + source.dy
-            })),
-            middle(connection.target)
+            endPoint(connection.source, ends.source),
+            ...bendpoints,
+            endPoint(connection.target, ends.cible)
           ];
 
           modeling.updateWaypoints(connection, docking.getCroppedWaypoints({
             type: connection.type,
-            businessObject: connection.businessObject,
+            businessObject: viewConnection,
             source: connection.source,
             target: connection.target,
             waypoints
           }));
         }
 
-        if (copied.labels) {
-          connection.businessObject.uaLabels = structuredClone(copied.labels);
+        if (together && copied.labels) {
+          viewConnection.uaLabels = structuredClone(copied.labels);
         }
       };
 

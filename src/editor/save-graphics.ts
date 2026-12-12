@@ -7,7 +7,7 @@ import type {
   ViewGraphics
 } from '../contract/types.ts';
 
-import type { ConnectionEnds } from './connection-ends.ts';
+import type { ConnectionEnds, ConnectionSides } from './connection-ends.ts';
 
 /**
  * Rebuilds the graphics file from the current moddle view trees. Only
@@ -94,21 +94,22 @@ export function saveGraphics(
 
       // an end placed by hand: its side and its place along it, as
       // drawn now (kept by the editor in uaEnds); any other end keeps
-      // the side received at load, if any
+      // the side received at load or copied with the line (uaSides)
       const ends: ConnectionEnds = connection.uaEnds || {};
+      const sides: ConnectionSides = connection.uaSides || {};
 
       if (ends.source) {
         geometry.ancre_source = ends.source.ancre;
         geometry.place_source = ends.source.place;
-      } else if (inputGeometry.ancre_source) {
-        geometry.ancre_source = inputGeometry.ancre_source;
+      } else if (sides.source) {
+        geometry.ancre_source = sides.source;
       }
 
       if (ends.cible) {
         geometry.ancre_cible = ends.cible.ancre;
         geometry.place_cible = ends.cible.place;
-      } else if (inputGeometry.ancre_cible) {
-        geometry.ancre_cible = inputGeometry.ancre_cible;
+      } else if (sides.cible) {
+        geometry.ancre_cible = sides.cible;
       }
 
       const waypoints = (connection.waypointsNode &&

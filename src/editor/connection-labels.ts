@@ -339,6 +339,20 @@ export function writeLabelGeometry(connection: any, label: any): void {
   // `|| 0` turns Math.round's -0 into 0, so saves compare equal
   const dx = Math.round(label.x + label.width / 2 - milieu.x) || 0;
   const dy = Math.round(label.y + label.height / 2 - milieu.y) || 0;
+  const largeur = Math.round(label.width);
+
+  // the label bounds and the line round to the pixel: within one pixel
+  // of what is stored (of the default, where nothing is), the label
+  // was neither moved nor resized, and what is stored stays exactly
+  // as loaded (the editor reads every label of a line that changed)
+  const avantDx = avant?.dx ?? defaut.dx;
+  const avantDy = avant?.dy ?? defaut.dy;
+  const avantLargeur = avant?.largeur ?? label.uaLargeurDefaut;
+
+  if (Math.abs(dx - avantDx) <= 1 && Math.abs(dy - avantDy) <= 1 &&
+      (avantLargeur === undefined || Math.abs(largeur - avantLargeur) <= 1)) {
+    return;
+  }
 
   // the label center and width round to the pixel: within one pixel
   // of the default counts as never changed
@@ -346,7 +360,6 @@ export function writeLabelGeometry(connection: any, label: any): void {
     Math.abs(dx - defaut.dx) <= 1 &&
     Math.abs(dy - defaut.dy) <= 1;
 
-  const largeur = Math.round(label.width);
   const largeurAuDefaut = label.uaLargeurDefaut === undefined ||
     Math.abs(largeur - label.uaLargeurDefaut) <= 1;
 

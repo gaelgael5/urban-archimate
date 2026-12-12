@@ -299,9 +299,12 @@ de l'hôte.
   s'il est sur le dessin, sinon au centre de la partie visible (le
   menu colle au point du clic droit). Le groupe garde ses positions
   relatives, ses tailles et ses imbrications — une imbrication est
-  gardée si le parent est collé aussi ou déjà dans la vue ; une
-  relation collée avec ses deux extrémités garde ses coudes et la
-  place de ses étiquettes.
+  gardée si le parent est collé aussi ou déjà dans la vue. Chaque
+  bout d'une flèche collée garde son côté et sa place le long de ce
+  côté (`ancre_*`, `place_*`), même sur un élément déjà dans la vue ;
+  une flèche collée avec ses deux extrémités garde aussi ses coudes
+  et la place de ses étiquettes : elle est dessinée comme la copiée,
+  décalée du déplacement du groupe.
   - Un élément déjà dans la vue n'y est pas posé une seconde fois :
     les relations collées se branchent sur lui. Une relation n'est
     posée que si ses deux extrémités sont dans la vue après le
