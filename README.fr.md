@@ -69,7 +69,7 @@ embarque le JS construit, les types TypeScript du contrat, le JSON
 Schema du modèle hydraté et les notices de licence.
 
 ```bash
-pip install urban-archimate==0.11.0
+pip install urban-archimate==0.12.0
 ```
 
 ```python

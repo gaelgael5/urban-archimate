@@ -1,4 +1,5 @@
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
+import { userEvent } from 'vitest/browser';
 
 import { load as parseYaml } from 'js-yaml';
 
@@ -189,5 +190,130 @@ describe('gérer les vues d\'un modèle', () => {
     await new Promise((r) => setTimeout(r, 30));
 
     expect(editor.save().modele.vues.length).toBe(1);
+  });
+});
+
+describe('« + » confié à l\'hôte : le délégué addView', () => {
+
+  let container, editor, toolboxDelegate;
+
+  async function create({ addView, readOnly = false } = {}) {
+    container = createContainer();
+    toolboxDelegate = vi.fn(async () => []);
+    editor = new UrbanArchimateEditor({
+      container,
+      readOnly,
+      delegates: { toolbox: toolboxDelegate, ...(addView ? { addView } : {}) }
+    });
+    await editor.load(modelWithTwoViews());
+  }
+
+  /** A real mouse click on « + » (a dispatched event would not prove the gesture). */
+  async function clickPlus() {
+    await userEvent.click(container.querySelector('.ua-vue-ajouter'));
+    await new Promise((r) => setTimeout(r, 30));
+  }
+
+  const views = () => editor.save().modele.vues.map((v) => v.id);
+
+  afterEach(() => {
+    editor.destroy();
+    container.remove();
+  });
+
+  it('le délégué est appelé une fois, avec les vues ; le formulaire texte n\'apparaît pas (critère 1)', async () => {
+    const addView = vi.fn(async () => null);
+    await create({ addView });
+
+    await clickPlus();
+
+    expect(addView).toHaveBeenCalledTimes(1);
+    expect(addView).toHaveBeenCalledWith({ vues: [
+      { id: 'VUE-COOPERATION', nom: 'Coopération applicative', point_de_vue: 'application-cooperation' },
+      { id: 'VUE-B', nom: 'Vue B', point_de_vue: 'organisation' }
+    ] });
+    expect(container.querySelector('.ua-vue-ajout-formulaire')).toBeNull();
+  });
+
+  it('la vue rendue est créée et ouverte, avec son point de vue ; la boîte à outils suit (critère 2)', async () => {
+    const changed = vi.fn();
+    await create({ addView: async () => ({ nom: 'Flux colis', pointDeVue: 'application-cooperation' }) });
+    editor.on('changed', changed);
+    toolboxDelegate.mockClear();
+
+    await clickPlus();
+
+    expect(editor.currentVue.nom).toBe('Flux colis');
+    const nouvelle = editor.save().modele.vues.find((v) => v.nom === 'Flux colis');
+    expect(nouvelle.point_de_vue).toBe('application-cooperation');
+    expect(toolboxDelegate).toHaveBeenCalledWith(expect.objectContaining({
+      pointDeVue: 'application-cooperation', vueId: nouvelle.id }));
+    expect(changed).toHaveBeenCalled();
+  });
+
+  it('null : aucune vue créée, aucun « changed » (critère 3)', async () => {
+    const changed = vi.fn();
+    await create({ addView: () => null });
+    editor.on('changed', changed);
+
+    await clickPlus();
+
+    expect(views()).toEqual([ 'VUE-COOPERATION', 'VUE-B' ]);
+    expect(changed).not.toHaveBeenCalled();
+  });
+
+  it('délégué en erreur ou réponse mal formée : rien n\'est créé, l\'erreur est dite, la barre reste utilisable (critère 4)', async () => {
+    let answer = () => { throw new Error('fenêtre indisponible'); };
+    await create({ addView: async () => answer() });
+
+    await clickPlus();
+    expect(views()).toEqual([ 'VUE-COOPERATION', 'VUE-B' ]);
+    expect(container.textContent).toContain('fenêtre indisponible');
+
+    answer = () => ({ nom: '   ' });
+    await clickPlus();
+    expect(views()).toEqual([ 'VUE-COOPERATION', 'VUE-B' ]);
+    expect(container.textContent).toContain('« nom » doit être un texte non vide');
+
+    // la barre répond encore : une bonne réponse ajoute la vue
+    answer = () => ({ nom: 'Vue C' });
+    await clickPlus();
+    expect(views()).toEqual([ 'VUE-COOPERATION', 'VUE-B', 'VUE-VUE-C' ]);
+    expect(editor.save().modele.vues[2].point_de_vue).toBeUndefined();
+  });
+
+  it('deux clics pendant que la fenêtre de l\'hôte est ouverte : une seule demande', async () => {
+    let close;
+    const addView = vi.fn(() => new Promise((resolve) => { close = resolve; }));
+    await create({ addView });
+
+    await clickPlus();
+    await clickPlus();
+    expect(addView).toHaveBeenCalledTimes(1);
+
+    close({ nom: 'Unique' });
+    await new Promise((r) => setTimeout(r, 30));
+    expect(views()).toEqual([ 'VUE-COOPERATION', 'VUE-B', 'VUE-UNIQUE' ]);
+  });
+
+  it('sans le délégué : le formulaire de la barre, comme avant (critère 5)', async () => {
+    await create();
+
+    await clickPlus();
+
+    expect(container.querySelector('.ua-vue-ajout-formulaire')).not.toBeNull();
+  });
+
+  it('lecture seule : le délégué n\'est jamais appelé (critère 6)', async () => {
+    const addView = vi.fn(async () => ({ nom: 'Interdite' }));
+    await create({ addView, readOnly: true });
+
+    const plus = container.querySelector('.ua-vue-ajouter');
+    if (plus && plus.getClientRects().length > 0) {
+      await clickPlus();
+    }
+
+    expect(addView).not.toHaveBeenCalled();
+    expect(views()).toEqual([ 'VUE-COOPERATION', 'VUE-B' ]);
   });
 });

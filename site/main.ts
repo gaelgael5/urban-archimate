@@ -21,7 +21,7 @@ import { register, type UrbanArchimateElement } from '../src/index.ts';
 
 register();
 
-import { MODELES, hydrate, delegates, type ObjectChooser } from './hote.ts';
+import { MODELES, POINTS_DE_VUE, hydrate, delegates, type ObjectChooser, type ViewAsker } from './hote.ts';
 
 const editeur = document.getElementById('editeur') as UrbanArchimateElement;
 const choixModele = document.getElementById('choix-modele') as HTMLSelectElement;
@@ -68,6 +68,40 @@ const choisirObjet: ObjectChooser = (generique, candidats) => new Promise((resol
   choixObjet.showModal();
 });
 
+const nouvelleVue = document.getElementById('nouvelle-vue') as HTMLDialogElement;
+const nouvelleVueNom = document.getElementById('nouvelle-vue-nom') as HTMLInputElement;
+const nouvelleVuePointDeVue = document.getElementById('nouvelle-vue-point-de-vue') as HTMLSelectElement;
+const nouvelleVueOk = document.getElementById('nouvelle-vue-ok') as HTMLButtonElement;
+
+for (const { id, libelle } of POINTS_DE_VUE) {
+  const option = document.createElement('option');
+  option.value = id;
+  option.textContent = libelle;
+  nouvelleVuePointDeVue.appendChild(option);
+}
+
+nouvelleVueNom.addEventListener('input', () => {
+  nouvelleVueOk.disabled = !nouvelleVueNom.value.trim();
+});
+
+// « + » des onglets : la page demande la vue dans sa propre fenêtre, le
+// point de vue choisi dans sa liste (le composant n'ouvre pas son formulaire)
+const demanderVue: ViewAsker = () => new Promise((resolve) => {
+  nouvelleVueNom.value = '';
+  nouvelleVuePointDeVue.value = '';
+  nouvelleVueOk.disabled = true;
+
+  nouvelleVue.addEventListener('close', () => {
+    resolve(nouvelleVue.returnValue === 'ok'
+      ? { nom: nouvelleVueNom.value.trim(), pointDeVue: nouvelleVuePointDeVue.value || undefined }
+      : null);
+  }, { once: true });
+
+  nouvelleVue.returnValue = '';
+  nouvelleVue.showModal();
+  nouvelleVueNom.focus();
+});
+
 for (const chemin of MODELES) {
   const option = document.createElement('option');
   option.value = chemin;
@@ -78,7 +112,7 @@ for (const chemin of MODELES) {
 async function charger(): Promise<void> {
   sorties.classList.remove('visible');
 
-  editeur.delegates = delegates(choisirObjet);
+  editeur.delegates = delegates(choisirObjet, demanderVue);
 
   const hydrated = hydrate(choixModele.value);
   await editeur.loadModel(hydrated);

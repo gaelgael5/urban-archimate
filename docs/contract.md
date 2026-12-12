@@ -98,6 +98,7 @@ interface Delegates {
   paste?(keys: ObjectKey[], context: { pointDeVue?, vueId?, elements?, elementsVue? }): PasteResult | Promise<PasteResult>;
   allowedGenericRelations?(source: LinkEnd, cible: LinkEnd): AllowedRelationType[] | Promise<AllowedRelationType[]>;
   attach?(generique: Generic, context: { pointDeVue?, vueId?, elements?, elementsVue? }): DropResult | null | Promise<DropResult | null>;
+  addView?(context: { vues: { id, nom?, point_de_vue? }[] }): NewView | null | Promise<NewView | null>;
 }
 ```
 
@@ -127,11 +128,21 @@ interface Delegates {
   allowed relationships of a link drawn with a generic element, and
   the choice of the object that replaces a generic element; see
   "Generic elements (mock-up)" below.
+- **`addView`** (optional): the "+" of the tab bar. The host asks for
+  the new view in **its own dialog** (a name, and a viewpoint chosen in
+  **its** list) and returns `{ nom, pointDeVue? }`, or `null` to cancel.
+  The component creates and opens the view like `addVue(nom,
+  pointDeVue)`. A malformed answer (blank name, viewpoint that is not a
+  string) or a failing delegate: nothing is created, the error is shown
+  in the toolbox. A second click while the host's dialog is open does
+  not ask again. In read-only mode, the delegate is never called.
 
 The component never makes up what a delegate should have answered: a
 missing delegate disables the matching interaction. The optional
-`connect`, `search` and `paste` delegates are the exception: without
-them, the component keeps its own behavior (see each).
+`connect`, `search`, `paste` and `addView` delegates are the exception:
+without them, the component keeps its own behavior (see each; without
+`addView`, "+" opens the tab bar's small form, name and viewpoint as
+free text).
 
 ## The `<urban-archimate>` element
 

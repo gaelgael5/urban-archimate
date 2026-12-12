@@ -18,6 +18,7 @@ import type {
   HydratedModel,
   LinkEnd,
   Model,
+  NewView,
   PasteResult,
   RuleBlock,
   ToolboxContext,
@@ -352,8 +353,22 @@ export type ObjectChooser = (
   candidats: CartographyObject[]
 ) => Promise<string | null>;
 
+/**
+ * How the page asks for a new view (its own dialog, the viewpoint chosen
+ * in ITS list): resolves to the view, or null to cancel.
+ */
+export type ViewAsker = () => Promise<NewView | null>;
+
+/** The viewpoints the demo host offers for a new view. */
+export const POINTS_DE_VUE: { id: string; libelle: string }[] = [
+  { id: 'application-cooperation', libelle: 'Coopération applicative' },
+  { id: 'business-process-cooperation', libelle: 'Coopération des processus métier' },
+  { id: 'organisation', libelle: 'Organisation' },
+  { id: 'technology', libelle: 'Technologie' }
+];
+
 /** The delegates handed to the component. */
-export function delegates(choose?: ObjectChooser): Delegates {
+export function delegates(choose?: ObjectChooser, askView?: ViewAsker): Delegates {
   return {
     toolbox: () => toolbox(),
     drop: (cle) => drop(cle),
@@ -371,6 +386,10 @@ export function delegates(choose?: ObjectChooser): Delegates {
           return cle ? drop(cle) : null;
         }
       }
-      : {})
+      : {}),
+
+    // « + » des onglets : la page demande la vue dans sa propre fenêtre,
+    // le point de vue choisi dans sa liste
+    ...(askView ? { addView: () => askView() } : {})
   };
 }

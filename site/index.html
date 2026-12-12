@@ -484,6 +484,21 @@
     </form>
   </dialog>
 
+  <!-- « + » des onglets : la fenêtre de l'hôte, avec SA liste de points de vue -->
+  <dialog class="choix-objet" id="nouvelle-vue" aria-labelledby="nouvelle-vue-titre">
+    <form method="dialog">
+      <h2 class="panel-label" id="nouvelle-vue-titre">Nouvelle vue</h2>
+      <input class="select" id="nouvelle-vue-nom" aria-label="Nom de la vue" placeholder="Nom de la vue">
+      <select class="select" id="nouvelle-vue-point-de-vue" aria-label="Point de vue">
+        <option value="">aucun point de vue</option>
+      </select>
+      <div class="choix-objet-boutons">
+        <button class="btn" type="submit" value="annuler">Annuler</button>
+        <button class="btn btn-primary" type="submit" value="ok" id="nouvelle-vue-ok">Ajouter</button>
+      </div>
+    </form>
+  </dialog>
+
   <script type="module" src="./main.ts"></script>
 </body>
 </html>

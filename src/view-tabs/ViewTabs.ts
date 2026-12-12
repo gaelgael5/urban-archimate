@@ -5,6 +5,12 @@ export interface ViewTabsOptions {
 
   onSelect: (vueId: string) => void;
   onAdd: (nom: string, pointDeVue?: string) => void;
+  /**
+   * Called on « + » before the tab bar opens its own form: true when
+   * the host takes the gesture (its own dialog), and the form is not
+   * shown. Asked at each click: the host delegates may change.
+   */
+  onAddRequest?: () => boolean;
   onRename: (vueId: string, nom: string) => void;
   onDelete: (vueId: string) => void;
 }
@@ -144,6 +150,10 @@ export class ViewTabs {
     button.textContent = '+';
 
     button.addEventListener('click', () => {
+      if (this._options.onAddRequest?.()) {
+        return;
+      }
+
       const form = document.createElement('form');
       form.className = 'ua-vue-ajout-formulaire';
 

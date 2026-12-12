@@ -97,6 +97,17 @@ describe('page de démonstration — l\'hôte boutique en ligne', () => {
     expect(delegates().attach).toBeUndefined();
   });
 
+  it('« + » des onglets : la page demande la vue dans sa fenêtre (délégué addView)', async () => {
+    const ask = vi.fn(async () => ({ nom: 'Flux colis', pointDeVue: 'application-cooperation' }));
+
+    expect(await delegates(undefined, ask).addView({ vues: [] }))
+      .toEqual({ nom: 'Flux colis', pointDeVue: 'application-cooperation' });
+    expect(ask).toHaveBeenCalledTimes(1);
+
+    // without an asker, the component keeps its own form
+    expect(delegates().addView).toBeUndefined();
+  });
+
   it('poser un objet depuis la boîte appelle le délégué de la démo et l\'affiche (critère 2)', async () => {
     const demoDelegates = delegates();
     const dropSpy = vi.fn(demoDelegates.drop);
