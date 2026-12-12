@@ -1,6 +1,11 @@
 import { load as parseYaml } from 'js-yaml';
 
-import type { HydratedModel, ModelIssue } from '../contract/types.ts';
+import type {
+  HydratedModel,
+  LoadOptions,
+  ModelIssue,
+  ModelView
+} from '../contract/types.ts';
 
 import { ModelValidationError } from './errors.ts';
 import { validateHydratedModel } from './validate.ts';
@@ -44,4 +49,33 @@ export function loadHydratedModel(
   }
 
   return { model, warnings };
+}
+
+/**
+ * The view to open first: `options.vue` when the model has it, the
+ * first view otherwise. An unknown `options.vue` adds a
+ * `vue-a-ouvrir-inconnue` warning to `warnings`.
+ */
+export function vueToOpen(
+    model: HydratedModel,
+    options: LoadOptions,
+    warnings: ModelIssue[]
+): ModelView | null {
+  const vues = model.vues || [];
+
+  if (options.vue !== undefined) {
+    const asked = vues.find((vue) => vue.id === options.vue);
+
+    if (asked) {
+      return asked;
+    }
+
+    warnings.push({
+      code: 'vue-a-ouvrir-inconnue',
+      message: `la vue « ${ options.vue } » demandée à l'ouverture n'existe pas : la première vue est ouverte`,
+      element: options.vue
+    });
+  }
+
+  return vues[ 0 ] || null;
 }

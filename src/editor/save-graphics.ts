@@ -7,12 +7,16 @@ import type {
   ViewGraphics
 } from '../contract/types.ts';
 
+import type { ConnectionEnds } from './connection-ends.ts';
+
 /**
  * Rebuilds the graphics file from the current moddle view trees. Only
  * coordinates go in there. The shape of the input graphics is
  * preserved where it still applies: a node stored relative to another
  * stays relative (with recomputed offsets), anchors and label
- * positions are kept for connections that still exist.
+ * positions are kept for connections that still exist. An end placed
+ * by hand along a side is written as drawn now (`ancre_*` and
+ * `place_*`).
  */
 export function saveGraphics(
     inputGraphics: GraphicsFile,
@@ -88,11 +92,22 @@ export function saveGraphics(
 
       const geometry: ConnectionGeometry = {};
 
-      if (inputGeometry.ancre_source) {
+      // an end placed by hand: its side and its place along it, as
+      // drawn now (kept by the editor in uaEnds); any other end keeps
+      // the side received at load, if any
+      const ends: ConnectionEnds = connection.uaEnds || {};
+
+      if (ends.source) {
+        geometry.ancre_source = ends.source.ancre;
+        geometry.place_source = ends.source.place;
+      } else if (inputGeometry.ancre_source) {
         geometry.ancre_source = inputGeometry.ancre_source;
       }
 
-      if (inputGeometry.ancre_cible) {
+      if (ends.cible) {
+        geometry.ancre_cible = ends.cible.ancre;
+        geometry.place_cible = ends.cible.place;
+      } else if (inputGeometry.ancre_cible) {
         geometry.ancre_cible = inputGeometry.ancre_cible;
       }
 

@@ -190,6 +190,23 @@ describe('contract — hydrated model validation', () => {
     expect(validateHydratedModel(cleInconnue).errors
       .some((e) => e.code === 'schema')).toBe(true);
   });
+
+  it('accepte la place d\'un bout le long de son côté, refuse une place sans côté ou hors de 0..1 (b59e8c9e)', () => {
+    const avec = (geometrie) => {
+      const modele = exampleModel();
+      modele.graphique.data.vues[ 'VUE-COOPERATION' ].connexions.C1 = geometrie;
+      return validateHydratedModel(modele).errors;
+    };
+
+    expect(avec({
+      ancre_source: 'droite', place_source: 0.25,
+      ancre_cible: 'gauche', place_cible: 1
+    })).toEqual([]);
+
+    expect(avec({ place_cible: 0.5 }).some((e) => e.code === 'schema')).toBe(true);
+    expect(avec({ ancre_source: 'bas', place_source: 1.2 })
+      .some((e) => e.code === 'schema')).toBe(true);
+  });
 });
 
 describe('contract — dehydration (save)', () => {
