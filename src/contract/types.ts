@@ -578,6 +578,29 @@ export interface Delegates {
     generique: Generic,
     context: ToolboxContext
   ) => Promise<DropResult | null> | DropResult | null;
+
+  /**
+   * « + » of the view tabs: the host asks for the new view in its own
+   * dialog (a name, and a viewpoint chosen in ITS list of viewpoints)
+   * and returns it, or `null` to cancel. Without this delegate, the tab
+   * bar shows its own form (free text name and viewpoint).
+   */
+  addView?: (
+    context: AddViewContext
+  ) => Promise<NewView | null> | NewView | null;
+}
+
+/** What the `addView` delegate receives: the views of the model. */
+export interface AddViewContext {
+  vues: { id: string; nom?: string; point_de_vue?: string }[];
+}
+
+/** The view the `addView` delegate asks to add. */
+export interface NewView {
+  /** Name of the view (required, not blank). */
+  nom: string;
+  /** Viewpoint of the view (optional). */
+  pointDeVue?: string;
 }
 
 /** What the host returns when a paste is delegated to it. */

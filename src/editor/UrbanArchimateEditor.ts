@@ -55,6 +55,7 @@ import {
 import type {
   CartographyObject,
   Delegates,
+  NewView,
   Generic,
   HydratedModel,
   LinkEnd,
@@ -238,6 +239,8 @@ export class UrbanArchimateEditor {
   private _canvasHost: HTMLElement;
   private _resizeObserver: ResizeObserver | null = null;
   private _armedTool: ArmedTool | null = null;
+  /** The host's add-view dialog is open: a second « + » waits for it. */
+  private _addingView = false;
   private _onEscape: ((event: KeyboardEvent) => void) | null = null;
   private _onTab: ((event: KeyboardEvent) => void) | null = null;
   private _root: HTMLElement;
@@ -383,6 +386,21 @@ export class UrbanArchimateEditor {
           this.addVue(nom, pointDeVue).catch((error) =>
             this._toolbox?.showError(String(error.message || error)));
         }
+      },
+      // The host that knows its viewpoints asks for the view in its own
+      // dialog (Ossie Studio, 12/12/2026: « le point de vue n'est pas la
+      // même liste déroulante que sur la création »): a free text
+      // viewpoint could name a viewpoint the host does not know. In read
+      // only, the gesture stays the form's, which adds nothing.
+      onAddRequest: () => {
+        if (this._readOnly || !this._delegates.addView) {
+          return false;
+        }
+
+        this._requestAddView().catch((error) =>
+          this._toolbox?.showError(String(error.message || error)));
+
+        return true;
       },
       onRename: (vueId, nom) => {
         if (!this._readOnly) {
@@ -736,6 +754,39 @@ export class UrbanArchimateEditor {
     await this._refreshToolbox();
 
     this._emit('vue.changed', { vueId });
+  }
+
+  /**
+   * « + » with an `addView` delegate: the host's dialog gives the view
+   * (or null: nothing is added). A wrong answer throws a TypeError
+   * naming what is wrong, and nothing is added.
+   */
+  private async _requestAddView(): Promise<void> {
+    const delegate = this._delegates.addView;
+
+    if (!delegate || !this._hydrated || this._addingView) {
+      return;
+    }
+
+    this._addingView = true;
+    try {
+      const vues = (this._hydrated.vues || []).map((vue) => ({
+        id: vue.id,
+        ...(vue.nom ? { nom: vue.nom } : {}),
+        ...(vue.point_de_vue ? { point_de_vue: vue.point_de_vue } : {})
+      }));
+
+      const answer = await delegate({ vues });
+
+      if (answer === null || answer === undefined) {
+        return;
+      }
+
+      const view = checkNewView(answer);
+      await this.addVue(view.nom, view.pointDeVue);
+    } finally {
+      this._addingView = false;
+    }
   }
 
   /** Adds a view (name, optional ArchiMate viewpoint) and opens it. */
@@ -3443,4 +3494,27 @@ function notationTokens(element: HTMLElement): Record<string, string> {
 /** The read-only editor of the export render twin (src/export/twin.ts). */
 function renderTwinEditor(container: HTMLElement): UrbanArchimateEditor {
   return new UrbanArchimateEditor({ container, readOnly: true, propertyPanel: false });
+}
+
+/** Checks the answer of the `addView` delegate (see `_requestAddView`). */
+function checkNewView(answer: unknown): NewView {
+  const view = answer as Partial<NewView> | null;
+
+  if (typeof view !== 'object' || view === null) {
+    throw new TypeError('addView : la réponse doit être { nom, pointDeVue? } ou null');
+  }
+
+  if (typeof view.nom !== 'string' || !view.nom.trim()) {
+    throw new TypeError('addView : « nom » doit être un texte non vide');
+  }
+
+  if (view.pointDeVue !== undefined && view.pointDeVue !== null &&
+      typeof view.pointDeVue !== 'string') {
+    throw new TypeError('addView : « pointDeVue » doit être un texte');
+  }
+
+  return {
+    nom: view.nom.trim(),
+    pointDeVue: view.pointDeVue ? view.pointDeVue.trim() || undefined : undefined
+  };
 }

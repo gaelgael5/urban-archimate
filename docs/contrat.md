@@ -93,6 +93,7 @@ interface Delegates {
   paste?(keys: ObjectKey[], context: { pointDeVue?, vueId?, elements?, elementsVue? }): PasteResult | Promise<PasteResult>;
   allowedGenericRelations?(source: LinkEnd, cible: LinkEnd): AllowedRelationType[] | Promise<AllowedRelationType[]>;
   attach?(generique: Generic, context: { pointDeVue?, vueId?, elements?, elementsVue? }): DropResult | null | Promise<DropResult | null>;
+  addView?(context: { vues: { id, nom?, point_de_vue? }[] }): NewView | null | Promise<NewView | null>;
 }
 ```
 
@@ -122,11 +123,22 @@ interface Delegates {
   relations permises d'un lien tracé avec un élément générique, et le
   choix de l'objet qui remplace un élément générique ; voir « Éléments
   génériques (maquette) » plus bas.
+- **`addView`** (facultatif) : le « + » de la barre d'onglets. L'hôte
+  demande la nouvelle vue dans **sa propre fenêtre** (un nom, et un
+  point de vue choisi dans **sa** liste) et rend `{ nom, pointDeVue? }`,
+  ou `null` pour abandonner. Le composant crée et ouvre la vue comme
+  `addVue(nom, pointDeVue)`. Une réponse mal formée (nom vide, point de
+  vue qui n'est pas un texte) ou un délégué en erreur : rien n'est
+  créé, l'erreur est affichée dans la boîte à outils. Un second clic
+  pendant que la fenêtre de l'hôte est ouverte ne la redemande pas. En
+  lecture seule, le délégué n'est jamais appelé.
 
 Le composant n'invente jamais ce qu'un délégué aurait dû répondre : un
 délégué absent désactive l'interaction correspondante. Les délégués
-facultatifs `connect`, `search` et `paste` font exception : sans eux,
-le composant garde son comportement propre (voir chacun).
+facultatifs `connect`, `search`, `paste` et `addView` font exception :
+sans eux, le composant garde son comportement propre (voir chacun ;
+sans `addView`, « + » ouvre le petit formulaire de la barre, nom et
+point de vue en texte libre).
 
 ## L'élément `<urban-archimate>`
 

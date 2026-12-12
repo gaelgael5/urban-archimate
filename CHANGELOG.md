@@ -3,6 +3,19 @@
 Versionnage sémantique. Le paquet est publié sur PyPI
 (`pip install urban-archimate==x.y.z`) à chaque étiquette `vx.y.z`.
 
+## 0.12.0 — 12 décembre 2026
+
+- **Nouveau délégué facultatif `addView`** : le « + » de la barre
+  d'onglets laisse l'hôte demander la nouvelle vue dans **sa propre
+  fenêtre** — un nom, et un point de vue choisi dans **sa** liste — au
+  lieu du petit formulaire où le point de vue se tape en texte libre
+  (un point de vue mal tapé n'était reconnu par aucun hôte). L'hôte
+  rend `{ nom, pointDeVue? }` ou `null` ; le composant crée et ouvre la
+  vue comme `addVue`. Réponse mal formée ou délégué en erreur : rien
+  n'est créé, l'erreur est affichée. **Sans ce délégué, rien ne
+  change** : le formulaire de la barre reste là. La démonstration
+  montre la fenêtre de l'hôte avec sa liste de points de vue.
+
 ## 0.11.0 — 12 décembre 2026
 
 - **Lasso : Maj + glisser**, sur le fond du dessin ou en partant
