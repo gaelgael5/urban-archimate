@@ -8,14 +8,15 @@
  *   colors, strokes, labels — read when the editor is created);
  * - same contract as the `UrbanArchimateEditor` facade: `delegates`,
  *   `loadModel`, `save`, `exportExchange`, view management, copy and
- *   paste, and the `changed` / `selection` / `vue-changed` /
- *   `import-done` / `copy` / `paste` events (CustomEvent, payload in
- *   `detail`).
+ *   paste, the cultures of the model, and the `changed` / `selection` /
+ *   `vue-changed` / `import-done` / `culture-change` / `copy` / `paste`
+ *   events (CustomEvent, payload in `detail`).
  */
 
 import type {
   AlignType,
   CartographyObject,
+  CultureCode,
   Delegates,
   DistributeOrientation,
   HydratedModel,
@@ -255,6 +256,61 @@ export class UrbanArchimateElement extends HTMLElement {
     return this._editor.refreshToolbox();
   }
 
+  // ---------------------------------------------------------------------------
+  // Cultures of the model (see `UrbanArchimateEditor`): labels of the
+  // elements and relations by culture, kept in the model only.
+  // ---------------------------------------------------------------------------
+
+  /** The cultures of the model, in their order ([] without a model). */
+  getCultures(): CultureCode[] {
+    return this._editor ? this._editor.getCultures() : [];
+  }
+
+  /**
+   * Sets the cultures of the model (BCP 47 codes, in order). A culture
+   * taken out loses its labels. `culture-change` and `changed`.
+   */
+  setCultures(cultures: CultureCode[]): void {
+    this._attachedEditor().setCultures(cultures);
+  }
+
+  /** The culture the drawing shows, or null: the original labels. */
+  getDisplayedCulture(): CultureCode | null {
+    return this._editor ? this._editor.getDisplayedCulture() : null;
+  }
+
+  /**
+   * Shows the drawing in a culture of the model, or in the original
+   * labels (null). Allowed in read-only mode (`culture-change` only);
+   * in edit mode, `changed` too.
+   */
+  setDisplayedCulture(culture: CultureCode | null): void {
+    this._attachedEditor().setDisplayedCulture(culture);
+  }
+
+  /** Sets (or removes, with null or '') the label of an object in a culture. */
+  setLabel(culture: CultureCode, cle: ObjectKey, texte: string | null): void {
+    this._attachedEditor().setLabel(culture, cle, texte);
+  }
+
+  /** The labels of an object, by culture. */
+  getLabels(cle: ObjectKey): Record<CultureCode, string> {
+    return this._editor ? this._editor.getLabels(cle) : {};
+  }
+
+  /** How many labels of a culture `save()` writes. */
+  countLabels(culture: CultureCode): number {
+    return this._attachedEditor().countLabels(culture);
+  }
+
+  private _attachedEditor(): UrbanArchimateEditor {
+    if (!this._editor) {
+      throw new Error('composant non attaché au document');
+    }
+
+    return this._editor;
+  }
+
   /** Open Group exchange format (XSD 3.1) of the model. */
   exportExchange(): string {
     if (!this._editor) {
@@ -418,6 +474,7 @@ export class UrbanArchimateElement extends HTMLElement {
     this._editor.on('selection', (detail) => this._dispatch('selection', detail));
     this._editor.on('vue.changed', (detail) => this._dispatch('vue-changed', detail));
     this._editor.on('import.done', (detail) => this._dispatch('import-done', detail));
+    this._editor.on('culture-change', (detail) => this._dispatch('culture-change', detail));
     this._editor.on('copy', (detail) => this._dispatch('copy', detail));
     this._editor.on('paste', (detail) => this._dispatch('paste', detail));
   }

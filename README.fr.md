@@ -60,6 +60,25 @@ de ces objets. Il ne touche jamais au disque : c'est l'hôte qui lit et
   grille rattache un élément générique à un objet choisi par l'hôte
   (même place, ses liens restent) et associe un lien dessiné à une
   vraie relation.
+- **Cultures d'un modèle** : les éléments et les relations peuvent
+  porter un libellé par langue (`cultures`, `culture_affichee`,
+  `libelles`), rangé dans le modèle seulement — le nom des objets ne
+  change pas. Le dessin, la recherche et les exports suivent la culture
+  affichée ; un objet sans libellé dans cette culture garde son nom
+  d'origine, en italique avec une petite marque « non traduit »
+  (absente des exports). L'hôte fait la saisie dans sa grille
+  (`setCultures`, `setDisplayedCulture`, `setLabel`, `getLabels`,
+  `countLabels`, événement `culture-change`). Voir le
+  [contrat](./docs/contrat.md#cultures-dun-modèle).
+
+  **Règle des étiquettes configurées (`x-etiquettes`)**, à appliquer
+  telle quelle par un hôte qui refait les exports textuels (Mermaid,
+  PlantUML) : le libellé traduit remplace **toute étiquette dont la valeur est le nom
+  de l'objet** (chemin `$.nom`), et seulement celles-là. Les étiquettes qui
+  montrent d'autres propriétés ne changent pas. Sans `x-etiquettes`, le
+  libellé traduit remplace l'étiquette par défaut (le nom). Dans les
+  exports textuels, le nom d'un élément ou d'une relation est remplacé
+  par son libellé dans la culture affichée quand il en a un.
 - Lecture seule, thème par variables CSS (`--ua-*`).
 
 ## Installation et utilisation
@@ -69,7 +88,7 @@ embarque le JS construit, les types TypeScript du contrat, le JSON
 Schema du modèle hydraté et les notices de licence.
 
 ```bash
-pip install urban-archimate==0.12.0
+pip install urban-archimate==0.13.0
 ```
 
 ```python

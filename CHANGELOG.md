@@ -3,6 +3,37 @@
 Versionnage sémantique. Le paquet est publié sur PyPI
 (`pip install urban-archimate==x.y.z`) à chaque étiquette `vx.y.z`.
 
+## 0.13.0 — 15 décembre 2026
+
+- **Cultures d'un modèle** : les éléments et les relations peuvent
+  porter un libellé par langue. Trois clés facultatives du modèle,
+  déclarées dans le schéma publié : `cultures` (codes BCP 47, dans
+  l'ordre de l'hôte), `culture_affichee` et `libelles` (par culture,
+  puis par clé d'objet). Les libellés vivent dans le modèle seulement :
+  le `nom` des objets ne change jamais. `save()` les rend de façon
+  déterministe et retire ceux d'un objet ou d'une culture retirés ;
+  **sans ces clés, rien ne change**, à l'octet près.
+- **Dessin dans la culture affichée** : la boîte d'un élément et
+  l'étiquette d'une relation montrent le libellé traduit. Avec
+  `x-etiquettes`, seules les étiquettes dont la valeur est le nom
+  (`$.nom`) sont traduites. Sans libellé dans la culture : le nom
+  d'origine en italique avec une petite marque « non traduit », de la
+  couleur du texte (thèmes clair et sombre). Changer de culture
+  redessine sur place, sans rechargement ni déplacement. Une
+  `culture_affichee` hors de `cultures` retombe sur les noms d'origine
+  avec l'avertissement `culture-affichee-inconnue`.
+- **API pour l'hôte** : `getCultures` / `setCultures`,
+  `getDisplayedCulture` / `setDisplayedCulture`, `setLabel`,
+  `getLabels`, `countLabels`, l'événement `culture-change` (aussi au
+  chargement) et l'erreur typée `CultureError`. En lecture seule,
+  `setDisplayedCulture` reste permis et n'émet pas `changed`.
+- **Recherche** : `search` trouve un objet par son nom d'origine comme
+  par son libellé dans la culture affichée, et rend le texte affiché.
+- **Exports dans la culture affichée, sans la marque** : SVG, PNG,
+  Mermaid, PlantUML. L'export d'échange Open Group écrit un `name` par
+  langue (la culture affichée d'abord, puis l'original, puis les
+  autres cultures) ; sans cultures, il est identique.
+
 ## 0.12.0 — 12 décembre 2026
 
 - **Nouveau délégué facultatif `addView`** : le « + » de la barre

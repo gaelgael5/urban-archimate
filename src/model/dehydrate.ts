@@ -41,6 +41,20 @@ export function dehydrateModel(model: HydratedModel): Model {
     result.vues = model.vues.map(cloneView);
   }
 
+  if (model.cultures !== undefined) {
+    result.cultures = [ ...model.cultures ];
+  }
+
+  if (model.culture_affichee !== undefined) {
+    result.culture_affichee = model.culture_affichee;
+  }
+
+  if (model.libelles !== undefined) {
+    result.libelles = Object.fromEntries(
+      Object.entries(model.libelles).map(([ culture, libelles ]) =>
+        [ culture, { ...libelles } ]));
+  }
+
   return result;
 }
 

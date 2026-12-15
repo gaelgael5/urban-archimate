@@ -57,6 +57,24 @@ files.
   Later, the grid attaches a generic element to an object chosen by
   the host (same place, its links stay) and associates a drawn link
   with a real relationship.
+- **Cultures of a model**: elements and relationships can carry one
+  label per language (`cultures`, `culture_affichee`, `libelles`), kept
+  in the model only — the name of the objects does not change. The
+  drawing, the search and the exports follow the displayed culture; an
+  object without a label in that culture keeps its original name, in
+  italics with a small "not translated" mark (absent from the exports).
+  The host does the input in its grid (`setCultures`,
+  `setDisplayedCulture`, `setLabel`, `getLabels`, `countLabels`,
+  `culture-change` event). See the
+  [contract](./docs/contract.md#cultures-of-a-model).
+
+  **Rule of the configured labels (`x-etiquettes`)**, to apply as is
+  by a host that redoes the text exports (Mermaid, PlantUML): the translated label replaces **every label whose value is the name of
+  the object** (path `$.nom`), and only those. Labels that show other
+  properties do not change. Without `x-etiquettes`, the translated label
+  replaces the default label (the name). In the text exports,
+  the name of an element or a relationship is replaced by its label in
+  the displayed culture when it has one.
 - Read-only mode, theme through CSS variables (`--ua-*`).
 
 ## Install and use
@@ -66,7 +84,7 @@ ships the built JS, the TypeScript types of the contract, the JSON
 Schema of the hydrated model and the license notices.
 
 ```bash
-pip install urban-archimate==0.12.0
+pip install urban-archimate==0.13.0
 ```
 
 ```python

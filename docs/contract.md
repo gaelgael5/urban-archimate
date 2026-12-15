@@ -177,6 +177,7 @@ The custom element carries the same contract as the
 | `canPaste()` | tells whether `paste()` would paste (to grey out a host button) |
 | `attachGeneric(nodeId)` | "Rattacher à un objet" (attach to an object) on a generic element; resolves to a boolean (see "Generic elements") |
 | `associateLink(connectionId)` | "Associer à une relation" (associate with a relationship) on a link drawn only (see "Generic elements") |
+| `getCultures()`, `setCultures(cultures)`, `getDisplayedCulture()`, `setDisplayedCulture(culture)`, `setLabel(culture, cle, texte)`, `getLabels(cle)`, `countLabels(culture)` | the cultures of the model and the labels by culture (see "Cultures of a model") |
 | `editor` (property) | the underlying `UrbanArchimateEditor` facade |
 
 **Framing: `fit(options?)`.** Centers the drawing of the displayed
@@ -445,6 +446,7 @@ view, the host passes the displayed view (the one of the last
 | `selection` | on every selection change | see "Other" |
 | `vue-changed` | when the displayed view changes | `{ vueId }` |
 | `import-done` | at the end of a load | `{ warnings }` |
+| `culture-change` | at load, and when the cultures or the displayed culture change | `{ cultures, culture_affichee }` |
 | `copy` | when a copy keeps the selection | `{ count }` |
 | `paste` | at the end of a paste | the report (`PasteReport`) |
 
@@ -452,6 +454,103 @@ The Python module serves the element and its files at the chosen
 path: `urban-archimate.js`, the TypeScript types (`types/`), the JSON
 Schema, and the licenses (`LICENSE`, `NOTICE`,
 `THIRD-PARTY-LICENSES.txt`; see [licenses.md](./licenses.md)).
+
+## Cultures of a model
+
+A model can carry the labels of its elements and relationships in
+other languages. These labels live **in the model only**: the `nom` of
+the objects (`CartographyObject.nom`) never changes.
+
+```yaml
+cultures: [ en-GB, de ]       # BCP 47 codes, in the host's order
+culture_affichee: en-GB       # absent: the original labels
+libelles:                     # by culture, then by object key
+  en-GB: { APP-01: Order desk, FLX-07: sends orders }
+  de: { APP-01: Bestellannahme }
+```
+
+- The three keys are optional. A culture code follows the pattern
+  `^[A-Za-z]{2,3}(-[A-Za-z0-9]{1,8})*$`; codes compare as written
+  (`en-GB` and `en-gb` are two cultures).
+- A label holds for the model: an object placed twice shows the same
+  one. Notes, frames, generic elements and links are not concerned
+  (their text is already free).
+- **`save()`** returns these keys in `modele`, after `vues`,
+  deterministically: `cultures` in their order, `libelles` in the order
+  of the cultures, object keys sorted. It removes the labels of an
+  object no longer in the model, those of a culture no longer in
+  `cultures`, and a culture without labels. Without these keys, the
+  returned model is the same as before, byte for byte.
+- **`culture_affichee` not in `cultures`** (hand-written file): the
+  drawing shows the original labels, with the
+  `culture-affichee-inconnue` warning; it is not a load error. `save()`
+  does not return it.
+
+**Drawing.** With a displayed culture, the box of an element and the
+label of a relationship show the label of that culture. Rule of the
+configured labels (`x-etiquettes`): the translated label replaces
+**every label whose value is the name of the object** (path `$.nom`),
+and only those. Labels that show other properties do not change.
+Without `x-etiquettes`, the translated label replaces the default
+label (the name).
+
+Without a label in the displayed culture, the original label is drawn
+in italics with a small round mark ("Non traduit" on hover), in the
+notation text color (`--ua-notation-texte`): it follows the theme.
+Changing the displayed culture redraws in place: no reload, the
+geometry does not move, the undo history is kept. The facade accepts
+the `untranslatedMark: false` option to draw without the mark.
+
+**Search.** `search` finds an object by its original label as well as
+by its label in the displayed culture; the returned `libelle` (and
+that of the candidates passed to the `search` delegate) is the
+displayed text, without the mark.
+
+**Methods** (of the element and of the facade):
+
+| Method | Role |
+|---|---|
+| `getCultures()` | the cultures of the model, in their order (`[]` without a model) |
+| `setCultures(cultures)` | sets the cultures; a culture taken out loses its labels and, when it was the displayed one, the drawing goes back to the original labels |
+| `getDisplayedCulture()` | the displayed culture, or `null` (original labels) |
+| `setDisplayedCulture(culture)` | shows the drawing in a culture of the model, or in the original labels (`null`) |
+| `setLabel(culture, cle, texte)` | sets the label of an element or a relationship in a culture (surrounding spaces removed); `null` or empty removes it |
+| `getLabels(cle)` | the labels of an object, by culture, in their order (to fill the host's grid on selection) |
+| `countLabels(culture)` | how many labels of that culture `save()` would write: what taking it out would remove |
+
+- **Events**: `culture-change` (`{ cultures, culture_affichee }`) on
+  every change of the cultures or of the displayed culture, and on
+  every load, right after `import-done` (even without cultures:
+  `{ cultures: [], culture_affichee: null }`). `setCultures` and
+  `setLabel` emit `changed` (`{ scope: 'model' }`);
+  `setDisplayedCulture` too in edit mode, since the choice is saved. A
+  call that changes nothing emits nothing. These calls come from the
+  host: they do not go through the undo history (Ctrl + Z).
+- **Read-only**: `setDisplayedCulture` stays allowed, to read a
+  diagram in another language without the right to modify it; it
+  redraws and emits `culture-change`, not `changed`. `setCultures` and
+  `setLabel` are refused.
+- **Errors**: a refusal throws a `CultureError` (exported by the
+  package) whose `code` is `culture-inconnue` (culture not in
+  `cultures`), `cultures-invalides` (not an array, malformed code,
+  duplicate), `objet-inconnu` (`setLabel` on a key that is neither an
+  element nor a relationship of the model), `libelle-invalide` (text
+  that is not a string), `lecture-seule` or `aucun-modele`. Without a
+  model, `getCultures`, `getDisplayedCulture` and `getLabels` return
+  empty values.
+
+**Exports.** `exportDiagram` uses the displayed culture, without the
+mark: SVG and PNG as on screen; Mermaid and PlantUML with the
+translated name of the elements (and of the relationships in PlantUML,
+Mermaid writing only their type), the original name when there is no
+label. `exportExchange()` (and the `archimate-exchange` format) writes
+**one `name` per language** for each element and relationship, since
+the exchange format allows it (repeatable `LangString`): the label of
+the displayed culture first, with `xml:lang` = that culture; then the
+original name, in the language of the rules (`lang`); then the labels
+of the other cultures, in their order. A language already written is
+not repeated (compared without case). Without cultures, the export is
+the same as before.
 
 ## Generic elements (mock-up)
 

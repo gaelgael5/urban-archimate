@@ -173,6 +173,7 @@ L'élément personnalisé porte le même contrat que la façade
 | `canPaste()` | dit si `paste()` collerait (pour griser un bouton de l'hôte) |
 | `attachGeneric(nodeId)` | « Rattacher à un objet » sur un élément générique ; rend une promesse de booléen (voir « Éléments génériques ») |
 | `associateLink(connectionId)` | « Associer à une relation » sur un lien dessiné seulement (voir « Éléments génériques ») |
+| `getCultures()`, `setCultures(cultures)`, `getDisplayedCulture()`, `setDisplayedCulture(culture)`, `setLabel(culture, cle, texte)`, `getLabels(cle)`, `countLabels(culture)` | les cultures du modèle et les libellés par culture (voir « Cultures d'un modèle ») |
 | `editor` (propriété) | la façade `UrbanArchimateEditor` sous-jacente |
 
 **Cadrer : `fit(options?)`.** Centre le dessin de la vue affichée sur
@@ -452,6 +453,7 @@ par la première vue, l'hôte passe la vue affichée (celle du dernier
 | `selection` | à chaque changement de sélection | voir « Autres » |
 | `vue-changed` | quand la vue affichée change | `{ vueId }` |
 | `import-done` | à la fin d'un chargement | `{ warnings }` |
+| `culture-change` | au chargement, et quand les cultures ou la culture affichée changent | `{ cultures, culture_affichee }` |
 | `copy` | quand une copie retient la sélection | `{ count }` |
 | `paste` | à la fin d'un collage | le compte rendu (`PasteReport`) |
 
@@ -459,6 +461,106 @@ Le module Python sert l'élément et ses fichiers au chemin choisi :
 `urban-archimate.js`, les types TypeScript (`types/`), le JSON Schema,
 et les licences (`LICENSE`, `NOTICE`, `THIRD-PARTY-LICENSES.txt` ;
 voir [licences.md](./licences.md)).
+
+## Cultures d'un modèle
+
+Un modèle peut porter les libellés de ses éléments et de ses relations
+dans d'autres langues. Ces libellés vivent **dans le modèle
+seulement** : le `nom` des objets (`CartographyObject.nom`) ne change
+jamais.
+
+```yaml
+cultures: [ en-GB, de ]       # codes BCP 47, dans l'ordre de l'hôte
+culture_affichee: en-GB       # absente : les libellés d'origine
+libelles:                     # par culture, puis par clé d'objet
+  en-GB: { APP-01: Order desk, FLX-07: sends orders }
+  de: { APP-01: Bestellannahme }
+```
+
+- Les trois clés sont facultatives. Un code de culture suit le motif
+  `^[A-Za-z]{2,3}(-[A-Za-z0-9]{1,8})*$` ; les codes se comparent tels
+  qu'écrits (`en-GB` et `en-gb` sont deux cultures).
+- Un libellé vaut pour le modèle : un objet placé deux fois montre le
+  même. Les notes, les cadres, les éléments et les liens génériques ne
+  sont pas concernés (leur texte est déjà libre).
+- **`save()`** rend ces clés dans `modele`, après `vues`, de façon
+  déterministe : `cultures` dans leur ordre, `libelles` dans l'ordre
+  des cultures, clés d'objet triées. Il retire les libellés d'un objet
+  qui n'est plus dans le modèle, ceux d'une culture qui n'est plus dans
+  `cultures`, et une culture sans libellé. Sans ces clés, le modèle
+  rendu est le même qu'avant, à l'octet près.
+- **`culture_affichee` absente de `cultures`** (fichier écrit à la
+  main) : le dessin montre les libellés d'origine, avec l'avertissement
+  `culture-affichee-inconnue` ; ce n'est pas une erreur de chargement.
+  `save()` ne la rend pas.
+
+**Dessin.** Avec une culture affichée, la boîte d'un élément et
+l'étiquette d'une relation montrent le libellé de cette culture.
+Règle des étiquettes configurées (`x-etiquettes`) : le libellé traduit
+remplace **toute étiquette dont la valeur est le nom de l'objet**
+(chemin `$.nom`), et seulement celles-là. Les étiquettes qui montrent
+d'autres propriétés ne changent pas. Sans `x-etiquettes`, le libellé
+traduit remplace l'étiquette par défaut (le nom).
+
+Sans libellé dans la culture affichée, le libellé d'origine est
+dessiné en italique avec une petite marque ronde (« Non traduit » au
+survol), de la couleur du texte de la notation
+(`--ua-notation-texte`) : elle suit le thème. Changer de culture
+affichée redessine sur place : pas de rechargement, la géométrie ne
+bouge pas, l'historique d'annulation est gardé. La façade accepte
+l'option `untranslatedMark: false` pour dessiner sans la marque.
+
+**Recherche.** `search` trouve un objet par son libellé d'origine
+comme par son libellé dans la culture affichée ; le `libelle` rendu
+(et celui des candidats passés au délégué `search`) est le texte
+affiché, sans la marque.
+
+**Méthodes** (de l'élément et de la façade) :
+
+| Méthode | Rôle |
+|---|---|
+| `getCultures()` | les cultures du modèle, dans leur ordre (`[]` sans modèle) |
+| `setCultures(cultures)` | fixe les cultures ; une culture retirée perd ses libellés et, si c'était la culture affichée, le dessin revient aux libellés d'origine |
+| `getDisplayedCulture()` | la culture affichée, ou `null` (libellés d'origine) |
+| `setDisplayedCulture(culture)` | montre le dessin dans une culture du modèle, ou dans les libellés d'origine (`null`) |
+| `setLabel(culture, cle, texte)` | pose le libellé d'un élément ou d'une relation dans une culture (espaces autour retirés) ; `null` ou vide le retire |
+| `getLabels(cle)` | les libellés d'un objet, par culture, dans leur ordre (pour remplir la grille de l'hôte à la sélection) |
+| `countLabels(culture)` | combien de libellés de cette culture `save()` écrirait : ce que son retrait supprimerait |
+
+- **Événements** : `culture-change` (`{ cultures, culture_affichee }`)
+  à chaque changement des cultures ou de la culture affichée, et à
+  chaque chargement, juste après `import-done` (même sans cultures :
+  `{ cultures: [], culture_affichee: null }`). `setCultures` et
+  `setLabel` émettent `changed` (`{ scope: 'model' }`) ;
+  `setDisplayedCulture` aussi en édition, puisque le choix est
+  enregistré. Un appel qui ne change rien n'émet rien. Ces appels
+  viennent de l'hôte : ils ne passent pas par l'historique
+  d'annulation (Ctrl + Z).
+- **Lecture seule** : `setDisplayedCulture` reste permis, pour lire un
+  diagramme dans une autre langue sans droit de modification ; il
+  redessine et émet `culture-change`, pas `changed`. `setCultures` et
+  `setLabel` sont refusés.
+- **Erreurs** : un refus lève une `CultureError` (exportée par le
+  paquet) dont le `code` vaut `culture-inconnue` (culture absente de
+  `cultures`), `cultures-invalides` (pas un tableau, code mal formé,
+  doublon), `objet-inconnu` (`setLabel` sur une clé qui n'est ni un
+  élément ni une relation du modèle), `libelle-invalide` (texte qui
+  n'est pas une chaîne), `lecture-seule` ou `aucun-modele`. Sans
+  modèle, `getCultures`, `getDisplayedCulture` et `getLabels` rendent
+  du vide.
+
+**Exports.** `exportDiagram` utilise la culture affichée, sans la
+marque : SVG et PNG comme à l'écran ; Mermaid et PlantUML avec le nom
+traduit des éléments (et des relations en PlantUML, Mermaid n'écrivant
+que leur type), le nom d'origine quand il n'y a pas de libellé.
+`exportExchange()` (et le format `archimate-exchange`) écrit **un
+`name` par langue** pour chaque élément et chaque relation, puisque le
+format d'échange le permet (`LangString` répétable) : le libellé de la
+culture affichée d'abord, avec `xml:lang` = cette culture ; puis le nom
+d'origine, dans la langue des règles (`lang`) ; puis les libellés des
+autres cultures, dans leur ordre. Une langue déjà écrite n'est pas
+répétée (comparaison sans casse). Sans cultures, l'export est le même
+qu'avant.
 
 ## Éléments génériques (maquette)
 

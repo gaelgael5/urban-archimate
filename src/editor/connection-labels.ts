@@ -35,7 +35,28 @@ export interface ResolvedLabel {
   couleur?: string;
   fond?: string;
   largeur?: number;
+
+  /**
+   * The label shows the name of the object (`$.nom`, or the default
+   * label): the displayed culture applies to it.
+   */
+  nom?: boolean;
+
+  /** For a name label: the original text, before any culture. */
+  origine?: string;
+
+  /** A name label drawn in its original text while a culture is displayed. */
+  nonTraduit?: boolean;
 }
+
+/**
+ * The text drawn for a name, from its original text: the label of the
+ * displayed culture, or the original (then `nonTraduit`).
+ */
+export type NameDisplay = (original: string) => { texte: string, nonTraduit: boolean };
+
+/** The path of the object name in `x-etiquettes` (cultures apply to it). */
+export const NAME_PATH = '$.nom';
 
 /** Automatic wrap width of a label without any width setting. */
 export const LARGEUR_DEFAUT = 90;
@@ -70,14 +91,26 @@ export const RETRAIT_FOND = { x: 4, y: 2 };
  * Resolves the labels of a relation: the `x-etiquettes` of its type
  * schema, or the relation name alone. Entries resolving empty are
  * dropped (their rank is kept, so positions stay stable).
+ *
+ * With `display` (a culture is displayed), the labels that show the
+ * object name — the entries whose value is exactly `$.nom`, or the
+ * default label without `x-etiquettes` — take the text it gives; the
+ * others never change.
  */
 export function resolveLabels(
     objet: CartographyObject | undefined,
     schema: TypeSchema | undefined,
-    fallbackName: string | undefined
+    fallbackName: string | undefined,
+    display?: NameDisplay
 ): (ResolvedLabel | null)[] {
 
   const configured = schema && schema[ 'x-etiquettes' ];
+
+  const named = (origine: string): Pick<ResolvedLabel, 'texte' | 'nom' | 'origine' | 'nonTraduit'> => {
+    const shown = display ? display(origine) : { texte: origine, nonTraduit: false };
+
+    return { texte: shown.texte, nom: true, origine, nonTraduit: shown.nonTraduit };
+  };
 
   if (configured && Array.isArray(configured) && configured.length) {
     return configured.map((etiquette) => {
@@ -85,15 +118,20 @@ export function resolveLabels(
         ? resolveRuleValue(objet, etiquette.valeur)
         : undefined;
 
-      const texte = raw === undefined || raw === null ? '' : String(raw);
+      const original = raw === undefined || raw === null ? '' : String(raw);
+
+      const texte = typeof etiquette.valeur === 'string' &&
+        etiquette.valeur.trim() === NAME_PATH
+        ? named(original)
+        : { texte: original };
 
       // an unreadable `fond` (empty, not a string) counts as absent
       const fond = typeof etiquette.fond === 'string' &&
         etiquette.fond.trim() ? etiquette.fond : undefined;
 
-      return texte
+      return texte.texte
         ? {
-          texte,
+          ...texte,
           couleur: etiquette.couleur,
           fond,
           largeur: clampLargeur(etiquette.largeur)
@@ -102,7 +140,9 @@ export function resolveLabels(
     });
   }
 
-  return fallbackName ? [ { texte: fallbackName } ] : [];
+  const defaut = named(fallbackName || '');
+
+  return defaut.texte ? [ defaut ] : [];
 }
 
 /**
@@ -473,11 +513,69 @@ export function createLabelsForConnection(
       uaDefaut: defauts[ rang ],
       uaLargeurDefaut: labelLargeurDefaut(
         textRenderer, etiquette, mesures[ rang ]!, largeurs[ rang ]),
+      ...cultureProps(etiquette),
       ...boundsAt(mesures[ rang ]!, centre)
     });
 
     canvas.addShape(label, parent);
   });
+}
+
+/**
+ * What a label element keeps of its resolved label for the cultures:
+ * whether it shows the object name, its original text, the type's
+ * width and the « non traduit » mark (see `relabel`).
+ */
+export function cultureProps(etiquette: ResolvedLabel): Record<string, unknown> {
+  return {
+    uaNom: !!etiquette.nom,
+    uaTexteOrigine: etiquette.origine,
+    uaNonTraduit: !!etiquette.nonTraduit,
+    uaLargeurType: etiquette.largeur
+  };
+}
+
+/**
+ * Gives a label a new text in place (another culture, an updated
+ * object): the label keeps its center, its stored geometry and the
+ * width set with the mouse; its default size follows the new text,
+ * like a label created with it. Returns true when something changed.
+ */
+export function relabel(
+    textRenderer: any,
+    label: any,
+    texte: string,
+    nonTraduit: boolean
+): boolean {
+
+  if (label.name === texte && !!label.uaNonTraduit === nonTraduit) {
+    return false;
+  }
+
+  const connection = label.labelTarget;
+  const stored = connection &&
+    storedGeometry(connection.businessObject, label.uaRang);
+
+  const etiquette: ResolvedLabel = {
+    texte, fond: label.uaFond, largeur: label.uaLargeurType
+  };
+  const largeur = clampLargeur(stored?.largeur) ?? etiquette.largeur;
+  const mesure = measureLabel(textRenderer, texte, !!etiquette.fond, largeur);
+
+  // the center comes from the stored geometry (written back after
+  // every move), not from the rounded bounds: switching back and forth
+  // never drifts the label
+  const centre = connection && connection.waypoints
+    ? labelCenter(connection.waypoints, stored, label.uaRang, label.uaDefaut)
+    : { x: label.x + label.width / 2, y: label.y + label.height / 2 };
+
+  Object.assign(label, boundsAt(mesure, centre), {
+    name: texte,
+    uaNonTraduit: nonTraduit,
+    uaLargeurDefaut: labelLargeurDefaut(textRenderer, etiquette, mesure, largeur)
+  });
+
+  return true;
 }
 
 /**

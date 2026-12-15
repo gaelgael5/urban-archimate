@@ -20,6 +20,17 @@ export interface PlacedObject extends ObjectMatch {
 
   /** Ids of the views that place it, in model order. */
   vueIds: string[];
+
+  /**
+   * Its original name, when the label is its name in the displayed
+   * culture: the search finds the object by either.
+   */
+  original?: string;
+}
+
+/** What the search may match an object on: its label, and its original name. */
+interface Searchable extends ObjectMatch {
+  original?: string;
 }
 
 /**
@@ -30,7 +41,8 @@ export interface PlacedObject extends ObjectMatch {
  */
 export function placedObjects(
     vues: ModelView[],
-    viewsByVueId: Map<string, any>
+    viewsByVueId: Map<string, any>,
+    translated: (cle: ObjectKey) => string | undefined = () => undefined
 ): Map<ObjectKey, PlacedObject> {
 
   const objects = new Map<ObjectKey, PlacedObject>();
@@ -43,9 +55,18 @@ export function placedObjects(
     let object = objects.get(cle);
 
     if (!object) {
-      const libelle = typeof name === 'string' ? name.trim() : '';
+      const original = typeof name === 'string' ? name.trim() : '';
 
-      object = { cle, libelle: libelle || cle, vueIds: [] };
+      // the label is the name as drawn: in the displayed culture when
+      // the object has one there, without the « non traduit » mark
+      const traduit = translated(cle)?.trim();
+
+      object = { cle, libelle: traduit || original || cle, vueIds: [] };
+
+      if (traduit && original && traduit !== original) {
+        object.original = original;
+      }
+
       objects.set(cle, object);
     }
 
@@ -103,21 +124,28 @@ const MISSING = 2;
  * each group in alphabetical order of the label, then of the key. An
  * empty text starts every label.
  */
-function ranked<T extends ObjectMatch>(
+function ranked<T extends Searchable>(
     objects: Iterable<T>,
     texte: string
 ): { object: T, rank: number }[] {
 
   const wanted = searchForm(texte);
 
+  const rankIn = (label: string) => {
+    const position = searchForm(label).indexOf(wanted);
+
+    return position === 0 ? STARTS : position > 0 ? CONTAINS : MISSING;
+  };
+
   const entries: { object: T, rank: number }[] = [];
 
   for (const object of objects) {
-    const position = searchForm(object.libelle).indexOf(wanted);
-
+    // the label as drawn, or the original name (a culture is displayed)
     entries.push({
       object,
-      rank: position === 0 ? STARTS : position > 0 ? CONTAINS : MISSING
+      rank: Math.min(
+        rankIn(object.libelle),
+        object.original !== undefined ? rankIn(object.original) : MISSING)
     });
   }
 
@@ -136,7 +164,7 @@ function ranked<T extends ObjectMatch>(
  * text matches every object.
  */
 export function searchObjects(
-    objects: Iterable<ObjectMatch>,
+    objects: Iterable<Searchable>,
     texte: string
 ): ObjectMatch[] {
 
@@ -151,7 +179,7 @@ export function searchObjects(
  * order `searchObjects` gives, then the others in alphabetical order.
  */
 export function searchCandidates(
-    objects: Iterable<ObjectMatch & { objet: CartographyObject }>,
+    objects: Iterable<Searchable & { objet: CartographyObject }>,
     texte: string
 ): SearchCandidate[] {
 

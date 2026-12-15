@@ -61,6 +61,26 @@
     "vues": {
       "type": "array",
       "items": { "$ref": "#/$defs/vue" }
+    },
+    "cultures": {
+      "description": "Cultures du modèle : codes BCP 47, dans l'ordre choisi par l'hôte.",
+      "type": "array",
+      "items": { "$ref": "#/$defs/culture" },
+      "uniqueItems": true
+    },
+    "culture_affichee": {
+      "description": "Culture montrée par le dessin : un code de `cultures`. Absente : les libellés d'origine.",
+      "$ref": "#/$defs/culture"
+    },
+    "libelles": {
+      "description": "Libellés par culture, puis par clé d'objet (élément ou relation).",
+      "type": "object",
+      "propertyNames": { "$ref": "#/$defs/culture" },
+      "additionalProperties": {
+        "type": "object",
+        "propertyNames": { "$ref": "#/$defs/cle" },
+        "additionalProperties": { "type": "string" }
+      }
     }
   },
   "required": [ "id", "regles", "graphique" ],
@@ -69,6 +89,11 @@
     "cle": {
       "type": "string",
       "pattern": "^[A-Z0-9][A-Z0-9-]*$"
+    },
+    "culture": {
+      "description": "Code de culture BCP 47 : une langue de 2 ou 3 lettres, puis des sous-étiquettes (en-GB, de, pt-BR, zh-Hant-TW, es-419).",
+      "type": "string",
+      "pattern": "^[A-Za-z]{2,3}(-[A-Za-z0-9]{1,8})*$"
     },
     "objet": {
       "type": "object",

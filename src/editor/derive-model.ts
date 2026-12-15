@@ -16,6 +16,8 @@ import type {
   ViewNode
 } from '../contract/types.ts';
 
+import { savedCultureKeys } from '../model/cultures.ts';
+
 /** Snapshot of the retained keys as loaded (before any editing). */
 export interface LoadSnapshot {
 
@@ -243,6 +245,10 @@ export function deriveModel(
   }
 
   model.vues = derived.vues;
+
+  // the cultures (ticket 131fe275): written after the views, without
+  // the labels of an object no longer in the model
+  Object.assign(model, savedCultureKeys(hydrated, retained));
 
   return model;
 }

@@ -18,6 +18,8 @@ export { exportCapabilities } from './export/capabilities.ts';
 export { loadHydratedModel } from './model/load.ts';
 export { validateHydratedModel } from './model/validate.ts';
 export { ModelValidationError } from './model/errors.ts';
+export { CultureError } from './model/cultures.ts';
+export type { CultureErrorCode } from './model/cultures.ts';
 
 export {
   UrbanArchimateElement,
