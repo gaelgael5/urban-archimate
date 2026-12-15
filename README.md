@@ -80,6 +80,10 @@ files.
   (`setObjectsInError`); their name is drawn in red — the text only,
   in the image exports too —, never saved and without any event. See
   the [contract](./docs/contract.md#objects-in-error).
+- **Relationship style**: the host imposes the line by relationship
+  type (`setRelationStyles`): pattern, color, width; the arrowhead
+  takes the color. In the image exports too, never saved. See the
+  [contract](./docs/contract.md#relationship-style).
 - Read-only mode, theme through CSS variables (`--ua-*`).
 
 ## Install and use
@@ -89,7 +93,7 @@ ships the built JS, the TypeScript types of the contract, the JSON
 Schema of the hydrated model and the license notices.
 
 ```bash
-pip install urban-archimate==0.15.1
+pip install urban-archimate==0.16.0
 ```
 
 ```python

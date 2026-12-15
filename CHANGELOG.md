@@ -3,6 +3,28 @@
 Versionnage sémantique. Le paquet est publié sur PyPI
 (`pip install urban-archimate==x.y.z`) à chaque étiquette `vx.y.z`.
 
+## 0.16.0 — 15 décembre 2026
+
+- **Style des relations imposé par l'hôte** : `setRelationStyles(styles)`
+  (remplace tout ; `{}` revient à la notation) et `getRelationStyles()`,
+  sur l'élément et la façade (option `relationStyles`). La clé est le
+  type de l'hôte de la relation (`documents[].data.type`, ou
+  `generique.type` d'un lien dessiné seulement) ; le style
+  (`RelationStyle`, exporté) porte `motif` (`plein`, `tirets`,
+  `pointilles`), `couleur` et `epaisseur` (1 à 6 px). Un champ absent
+  garde la notation. La pointe prend la couleur et garde sa forme ; sur
+  un trait épais, elle grandit avec lui (deux fois à 4 px) et le trait
+  s'arrête à l'intérieur, sans dépasser. Les tirets, de l'hôte comme de
+  la notation, suivent l'épaisseur. La sélection et le survol épaississent le trait par rapport à
+  l'épaisseur imposée ; une relation en erreur garde son style (le
+  rouge reste sur le nom). Exports SVG et PNG compris.
+- **Valeurs invalides ignorées champ par champ**, avec un avertissement
+  dans la console, sans exception. **État d'affichage seulement** :
+  jamais écrit par `save()` ni dans le fichier graphique, aucun
+  événement, pas d'historique ; redessiné sur place, gardé d'un
+  chargement à l'autre. **Sans style, rien ne change**, dessin et
+  exports.
+
 ## 0.15.1 — 15 décembre 2026
 
 - **Correctif : renommer une vue par double-clic sur son onglet.** Un

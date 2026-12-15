@@ -180,6 +180,7 @@ The custom element carries the same contract as the
 | `associateLink(connectionId)` | "Associer à une relation" (associate with a relationship) on a link drawn only (see "Generic elements") |
 | `getCultures()`, `setCultures(cultures)`, `getDisplayedCulture()`, `setDisplayedCulture(culture)`, `setLabel(culture, cle, texte)`, `getLabels(cle)`, `countLabels(culture)` | the cultures of the model and the labels by culture (see "Cultures of a model") |
 | `setObjectsInError(cles)`, `getObjectsInError()` | the objects the host reports in error, whose name is drawn in red (see "Objects in error") |
+| `setRelationStyles(styles)`, `getRelationStyles()` | the line of the relationships imposed by the host, by relationship type: pattern, color, width (see "Relationship style") |
 | `editor` (property) | the underlying `UrbanArchimateEditor` facade |
 
 **Framing: `fit(options?)`.** Centers the drawing of the displayed
@@ -579,7 +580,9 @@ diagram.setObjectsInError([]);                       // nothing in error
   block; the block, its band and its pictogram do not change. For a
   relationship, the label of its name: with `x-etiquettes`, **every
   label whose value is the name** (`$.nom`), the others keep their
-  color; without, the default label. The line does not change.
+  color; without, the default label. The line does not change: it
+  keeps the notation's, or the style imposed by the host (see
+  "Relationship style").
 - **The color** is the `--ua-notation-erreur` token, whose default is
   `--ua-erreur` (`#B42318`, AA-readable on the blocks and the surface):
   a host that sets `--ua-erreur` for its dark theme sets this red too.
@@ -603,6 +606,68 @@ diagram.setObjectsInError([]);                       // nothing in error
   are data, without color.
 - **Facade**: the same methods on `UrbanArchimateEditor`, plus the
   `objectsInError` option at creation.
+
+## Relationship style
+
+The host can impose the **line of the relationships by relationship
+type**: the pattern, the color and the width. For example, to draw its
+flows as a solid line, or to tell apart two types that share the same
+ArchiMate type.
+
+```js
+diagram.setRelationStyles({
+  flux: { motif: 'plein' },
+  service: { couleur: '#2060c0', epaisseur: 3 }
+});                                // replaces every style
+diagram.getRelationStyles();       // a copy of what is kept
+diagram.setRelationStyles({});     // back to the notation
+```
+
+```ts
+interface RelationStyle {
+  motif?: 'plein' | 'tirets' | 'pointilles';  // solid, dashed, dotted
+  couleur?: string;     // any CSS color
+  epaisseur?: number;   // in px, from 1 to 6
+}
+```
+
+- **The key is the host type**: the `type` field of the relationship
+  object (`documents[].data.type`), not its ArchiMate type. A link
+  drawn only (`generique.type`) follows the same rule.
+- **A missing field keeps the notation's value.** `{ flux: { couleur:
+  'red' } }` keeps the dashes of a flow and its width.
+- **The patterns**: `plein` (no dashes), `tirets` (6 then 3),
+  `pointilles` (2 then 2). The lengths are multiplied by the width, so
+  a thick line keeps readable dashes; without an imposed pattern, the
+  dashes of the notation follow the width too.
+- **The arrowhead takes the color, never another shape.** On a thick
+  line, it grows with it: (width + 2) / 3 times its size, twice at
+  4 px. The line stops inside the arrowhead, so that its square end
+  does not stick out, and the arrowhead always touches the block. The
+  start ends (diamond, dot) follow the same rule.
+- **A selected or hovered relationship** keeps its style; its line is
+  made 2 px wider (1 px on hover) than the imposed width. **A
+  relationship in error** keeps its style too: the red of the error
+  applies to its name, not to the line.
+- **An invalid value is ignored field by field**, with a warning in
+  the console and no exception: an unknown pattern, a width outside 1
+  to 6 or not a number, an empty or unreadable color. The other fields
+  of the same style apply. A style with no valid field is dropped. Only
+  an argument that is not an object (`null`, an array) throws a
+  `TypeError`.
+- **It is a display state of the host**, never saved: neither `save()`
+  nor the graphics file keep any trace of it, no event is emitted, the
+  undo history is not touched. Changing the styles redraws in place,
+  without reloading. The styles are set before or after `loadModel`,
+  and stay from one load to the next; they are allowed in read-only
+  mode. The element keeps them when the editor is rebuilt and even
+  before it is attached to the document.
+- **Exports**: SVG and PNG draw the style, as on screen. The text
+  exports (Mermaid, PlantUML) and the Open Group exchange do not carry
+  it.
+- **Facade**: the same methods on `UrbanArchimateEditor`, plus the
+  `relationStyles` option at creation. The `RelationStyle` type is
+  exported with the public types.
 
 ## Generic elements (mock-up)
 

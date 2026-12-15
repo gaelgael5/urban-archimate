@@ -85,6 +85,11 @@ de ces objets. Il ne touche jamais au disque : c'est l'hôte qui lit et
   seulement, dans les exports d'image aussi —, jamais enregistré et
   sans événement. Voir le
   [contrat](./docs/contrat.md#objets-en-erreur).
+- **Style des relations** : l'hôte impose le trait par type de
+  relation (`setRelationStyles`) : motif, couleur, épaisseur ; la
+  pointe prend la couleur. Dans les exports d'image aussi, jamais
+  enregistré. Voir le
+  [contrat](./docs/contrat.md#style-des-relations).
 - Lecture seule, thème par variables CSS (`--ua-*`).
 
 ## Installation et utilisation
@@ -94,7 +99,7 @@ embarque le JS construit, les types TypeScript du contrat, le JSON
 Schema du modèle hydraté et les notices de licence.
 
 ```bash
-pip install urban-archimate==0.15.1
+pip install urban-archimate==0.16.0
 ```
 
 ```python
