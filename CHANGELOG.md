@@ -12,8 +12,10 @@ Versionnage sémantique. Le paquet est publié sur PyPI
   `generique.type` d'un lien dessiné seulement) ; le style
   (`RelationStyle`, exporté) porte `motif` (`plein`, `tirets`,
   `pointilles`), `couleur` et `epaisseur` (1 à 6 px). Un champ absent
-  garde la notation. La pointe prend la couleur et garde sa forme. La
-  sélection et le survol épaississent le trait par rapport à
+  garde la notation. La pointe prend la couleur et garde sa forme ; sur
+  un trait épais, elle grandit avec lui (deux fois à 4 px) et le trait
+  s'arrête à l'intérieur, sans dépasser. Les tirets, de l'hôte comme de
+  la notation, suivent l'épaisseur. La sélection et le survol épaississent le trait par rapport à
   l'épaisseur imposée ; une relation en erreur garde son style (le
   rouge reste sur le nom). Exports SVG et PNG compris.
 - **Valeurs invalides ignorées champ par champ**, avec un avertissement

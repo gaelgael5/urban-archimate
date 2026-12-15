@@ -638,9 +638,13 @@ interface RelationStyle {
   'red' } }` keeps the dashes of a flow and its width.
 - **The patterns**: `plein` (no dashes), `tirets` (6 then 3),
   `pointilles` (2 then 2). The lengths are multiplied by the width, so
-  a thick line keeps readable dashes.
-- **The arrowhead takes the color, never another shape**: it keeps the
-  shape and size of the notation, even on a thick line.
+  a thick line keeps readable dashes; without an imposed pattern, the
+  dashes of the notation follow the width too.
+- **The arrowhead takes the color, never another shape.** On a thick
+  line, it grows with it: (width + 2) / 3 times its size, twice at
+  4 px. The line stops inside the arrowhead, so that its square end
+  does not stick out, and the arrowhead always touches the block. The
+  start ends (diamond, dot) follow the same rule.
 - **A selected or hovered relationship** keeps its style; its line is
   made 2 px wider (1 px on hover) than the imposed width. **A
   relationship in error** keeps its style too: the red of the error

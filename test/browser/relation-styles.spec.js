@@ -131,7 +131,7 @@ describe('style des relations imposé par l\'hôte (ticket 6c568034)', () => {
   });
 
   it('couleur et épaisseur : le trait, et la pointe de la même couleur sans changer de forme (critère 2)', async () => {
-    await build();
+    const { registry } = await build();
 
     const root = editor.getDiagram().get('canvas')._svg;
     const pointe = markerOf(root, lineOf(container, C1).markerEnd);
@@ -143,13 +143,29 @@ describe('style des relations imposé par l\'hôte (ticket 6c568034)', () => {
     expect(flux.stroke).toBe(RED_RGB);
     expect(flux.width).toBe('4px');
 
-    // le motif absent garde celui de la notation
-    expect(flux.dash).toBe('6, 3');
+    // le motif absent garde celui de la notation, ses tirets à l'échelle
+    expect(flux.dash).toBe('24, 12');
 
     const rouge = markerOf(root, flux.markerEnd);
     expect(rouge).not.toBe(pointe);
     expect(getComputedStyle(rouge).fill).toBe(RED_RGB);
     expect(rouge.getAttribute('d')).toBe(forme);
+
+    // la pointe grandit avec le trait : deux fois sa taille à 4 px
+    const taille = (mark) => Number(mark.parentNode.getAttribute('markerWidth'));
+    expect(taille(rouge)).toBe(2 * taille(pointe));
+
+    // le trait s'arrête dans la pointe (4 px avant le bout), et la pointe
+    // touche toujours le bout de la connexion
+    const [ avant, bout ] = registry.get(C1).waypoints.slice(-2);
+    const fin = drawnEnd(flux.path);
+    expect(distance(fin, bout)).toBeCloseTo(4, 1);
+    expect(distance(fin, avant)).toBeCloseTo(distance(bout, avant) - 4, 1);
+
+    const box = rouge.getBBox();
+    const depassement = (box.x + box.width - Number(rouge.parentNode.getAttribute('refX'))) *
+      taille(rouge) / 20;
+    expect(depassement).toBeCloseTo(4, 1);
 
     // les motifs de l'hôte suivent l'épaisseur
     editor.setRelationStyles({ flux: { motif: 'tirets', epaisseur: 2 }, service: { motif: 'pointilles' } });
@@ -313,6 +329,16 @@ describe('style des relations imposé par l\'hôte (ticket 6c568034)', () => {
     expect(JSON.stringify(element.save())).not.toContain(RED);
   });
 });
+
+/** The last point of a drawn line. */
+function drawnEnd(path) {
+  const [ , x, y ] = /(-?[\d.]+)[ ,](-?[\d.]+)\s*$/.exec(path.getAttribute('d'));
+  return { x: Number(x), y: Number(y) };
+}
+
+function distance(a, b) {
+  return Math.hypot(a.x - b.x, a.y - b.y);
+}
 
 /** How many pixels of a PNG (its bytes) have a color. */
 async function countPixels(bytes, [ r, g, b ]) {

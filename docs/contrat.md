@@ -648,9 +648,14 @@ interface RelationStyle {
   couleur: 'red' } }` garde les tirets d'un flux et son épaisseur.
 - **Les motifs** : `plein` (sans tirets), `tirets` (6 puis 3),
   `pointilles` (2 puis 2). Les longueurs sont multipliées par
-  l'épaisseur, pour qu'un trait épais garde des tirets lisibles.
-- **La pointe prend la couleur, jamais une autre forme** : elle garde
-  la forme et la taille de la notation, même sur un trait épais.
+  l'épaisseur, pour qu'un trait épais garde des tirets lisibles ; sans
+  motif imposé, les tirets de la notation suivent aussi l'épaisseur.
+- **La pointe prend la couleur, jamais une autre forme.** Sur un trait
+  épais, elle grandit avec lui : (épaisseur + 2) / 3 fois sa taille,
+  soit deux fois à 4 px. Le trait s'arrête à l'intérieur de la pointe,
+  pour que son bout carré ne dépasse pas, et la pointe touche toujours
+  le bloc. Les extrémités de départ (losange, rond) suivent la même
+  règle.
 - **Une relation sélectionnée ou survolée** garde son style ; son trait
   est épaissi de 2 px (1 px au survol) par rapport à l'épaisseur
   imposée. **Une relation en erreur** garde aussi son style : le rouge
