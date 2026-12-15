@@ -457,7 +457,8 @@ export class UrbanArchimateEditor {
           this.deleteVue(vueId).catch((error) =>
             this._toolbox?.showError(String(error.message || error)));
         }
-      }
+      },
+      readOnly: this._readOnly
     });
 
     if (this._readOnly) {

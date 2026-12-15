@@ -13,6 +13,9 @@ export interface ViewTabsOptions {
   onAddRequest?: () => boolean;
   onRename: (vueId: string, nom: string) => void;
   onDelete: (vueId: string) => void;
+
+  /** Read-only: the double click does not open the rename field. */
+  readOnly?: boolean;
 }
 
 /**
@@ -28,6 +31,10 @@ export class ViewTabs {
   private _vues: ModelView[] = [];
   private _currentId: string | null = null;
 
+  // what the tabs show (id, name, viewpoint of each view): while it does
+  // not change, the tabs stay the same elements
+  private _drawn = '';
+
   constructor(options: ViewTabsOptions) {
     this._options = options;
 
@@ -38,10 +45,22 @@ export class ViewTabs {
     this._render();
   }
 
+  /**
+   * Shows the views and the current one. When only the current view
+   * changes, the tabs are not rebuilt, only the active mark moves: a
+   * rebuild between the two clicks of a double click would replace
+   * the element under the mouse, and the browser would never send
+   * `dblclick` (bug c835b3d3). A rename field open stays open.
+   */
   update(vues: ModelView[], currentId: string | null): void {
     this._vues = vues || [];
     this._currentId = currentId;
-    this._render();
+
+    if (tabsOf(this._vues) === this._drawn) {
+      this._markActive();
+    } else {
+      this._render();
+    }
   }
 
   destroy(): void {
@@ -49,6 +68,7 @@ export class ViewTabs {
   }
 
   private _render(): void {
+    this._drawn = tabsOf(this._vues);
     this._bar.innerHTML = '';
 
     for (const vue of this._vues) {
@@ -56,6 +76,17 @@ export class ViewTabs {
     }
 
     this._bar.appendChild(this._renderAdd());
+  }
+
+  private _markActive(): void {
+    for (const tab of this._bar.querySelectorAll<HTMLElement>('.ua-vue-onglet')) {
+      tab.classList.toggle('ua-vue-active', tab.dataset.vueId === this._currentId);
+    }
+  }
+
+  /** The view of a tab as last given (the tabs outlive an update). */
+  private _vue(vueId: string): ModelView | undefined {
+    return this._vues.find((vue) => vue.id === vueId);
   }
 
   private _renderTab(vue: ModelView): HTMLElement {
@@ -80,31 +111,60 @@ export class ViewTabs {
       tab.appendChild(viewpoint);
     }
 
-    label.addEventListener('click', () => this._options.onSelect(vue.id));
+    // a click shows the view; the view already shown is left alone (no
+    // reload: zoom and position stay), and the second click of a double
+    // click belongs to the rename gesture
+    label.addEventListener('click', (event) => {
+      if (event.detail > 1 || vue.id === this._currentId) {
+        return;
+      }
+
+      this._options.onSelect(vue.id);
+    });
 
     // rename on double click
     label.addEventListener('dblclick', () => {
+      if (this._options.readOnly || !label.isConnected) {
+        return;
+      }
+
+      const current = this._vue(vue.id) || vue;
       const input = document.createElement('input');
       input.className = 'ua-vue-renommer';
-      input.value = vue.nom || vue.id;
+      input.value = current.nom || current.id;
 
-      const commit = () => {
-        const nom = input.value.trim();
-        if (nom && nom !== vue.nom) {
+      // the field closes once: Enter, Escape or leaving it
+      let closed = false;
+
+      const close = (nom: string | null) => {
+        if (closed) {
+          return;
+        }
+
+        closed = true;
+
+        const shown = this._vue(vue.id) || current;
+
+        if (nom && nom !== shown.nom) {
           this._options.onRename(vue.id, nom);
-        } else {
-          this._render();
+        }
+
+        // no update came back (same name, or the rename was refused):
+        // the name is shown again, in place — rebuilding the bar now
+        // would replace the tab the mouse is clicking
+        if (input.isConnected) {
+          input.replaceWith(label);
         }
       };
 
       input.addEventListener('keydown', (event) => {
         if (event.key === 'Enter') {
-          commit();
+          close(input.value.trim());
         } else if (event.key === 'Escape') {
-          this._render();
+          close(null);
         }
       });
-      input.addEventListener('blur', commit);
+      input.addEventListener('blur', () => close(input.value.trim()));
 
       tab.replaceChild(input, label);
       input.focus();
@@ -191,4 +251,9 @@ export class ViewTabs {
 
     return wrapper;
   }
+}
+
+/** What the tabs show, to know whether they must be rebuilt. */
+function tabsOf(vues: ModelView[]): string {
+  return JSON.stringify(vues.map((vue) => [ vue.id, vue.nom, vue.point_de_vue ]));
 }
