@@ -85,6 +85,9 @@
   --ua-notation-texte: #0D1C26;
   /* hollow marks: open arrowheads, open diamond, Or junction */
   --ua-notation-fond: #FFFFFF;
+  /* name of an object the host reports in error: the error color of the
+     interface, so that a dark theme of the host carries over */
+  --ua-notation-erreur: var(--ua-erreur);
 }
 
 .ua-editeur {

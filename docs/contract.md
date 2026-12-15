@@ -179,6 +179,7 @@ The custom element carries the same contract as the
 | `attachGeneric(nodeId)` | "Rattacher à un objet" (attach to an object) on a generic element; resolves to a boolean (see "Generic elements") |
 | `associateLink(connectionId)` | "Associer à une relation" (associate with a relationship) on a link drawn only (see "Generic elements") |
 | `getCultures()`, `setCultures(cultures)`, `getDisplayedCulture()`, `setDisplayedCulture(culture)`, `setLabel(culture, cle, texte)`, `getLabels(cle)`, `countLabels(culture)` | the cultures of the model and the labels by culture (see "Cultures of a model") |
+| `setObjectsInError(cles)`, `getObjectsInError()` | the objects the host reports in error, whose name is drawn in red (see "Objects in error") |
 | `editor` (property) | the underlying `UrbanArchimateEditor` facade |
 
 **Framing: `fit(options?)`.** Centers the drawing of the displayed
@@ -561,6 +562,47 @@ original name, in the language of the rules (`lang`); then the labels
 of the other cultures, in their order. A language already written is
 not repeated (compared without case). Without cultures, the export is
 the same as before.
+
+## Objects in error
+
+The host can report objects **in error** — an object that vanished or
+is inconsistent, which the host replaced by "⚠ Disparu : CLÉ", for
+example. Their name is drawn in red so they stand out on the diagram.
+
+```js
+diagram.setObjectsInError([ 'APP-01', 'FLX-07' ]);  // replaces the list
+diagram.getObjectsInError();                         // [ 'APP-01', 'FLX-07' ]
+diagram.setObjectsInError([]);                       // nothing in error
+```
+
+- **What turns red: the text only.** For an element, the name in its
+  block; the block, its band and its pictogram do not change. For a
+  relationship, the label of its name: with `x-etiquettes`, **every
+  label whose value is the name** (`$.nom`), the others keep their
+  color; without, the default label. The line does not change.
+- **The color** is the `--ua-notation-erreur` token, whose default is
+  `--ua-erreur` (`#B42318`, AA-readable on the blocks and the surface):
+  a host that sets `--ua-erreur` for its dark theme sets this red too.
+  Like the other notation tokens, it is read when the editor is
+  created.
+- **With a displayed culture**, an object in error and not translated
+  keeps the italics and the "not translated" ring, drawn in red too.
+- **It is a display state of the host**, never saved: `save()` keeps no
+  trace of it, no event is emitted (no `changed`, nor any other), the
+  undo history is not touched. Changing the list redraws in place,
+  without reloading. The list is set before or after `loadModel`, and
+  stays from one load to the next; it is allowed in read-only mode.
+  The element keeps it when the editor is rebuilt (change of
+  `read-only`, for example) and even before it is attached to the
+  document.
+- **A key unknown to the model is ignored**, without error (an object
+  that is not in the displayed view simply has nothing to draw). A list
+  that is not an array of texts throws a `TypeError`.
+- **Exports**: SVG and PNG show the red, as on screen. The text exports
+  (Mermaid, PlantUML) and the Open Group exchange do not carry it: they
+  are data, without color.
+- **Facade**: the same methods on `UrbanArchimateEditor`, plus the
+  `objectsInError` option at creation.
 
 ## Generic elements (mock-up)
 
@@ -1053,6 +1095,7 @@ background pair below the WCAG AA threshold.
 | `--ua-notation-relation` | relationships, their arrowheads, junctions | `--muted` |
 | `--ua-notation-texte` | diagram labels | `--text` |
 | `--ua-notation-fond` | hollow marks (open arrowheads, empty diamond, Or junction) | `--panel` |
+| `--ua-notation-erreur` | name of an object reported in error (see "Objects in error"); default: `--ua-erreur` | `--danger-fg` |
 
 The bridge to set in Ossie Studio (`frontend/src/styles.css`), so that
 a change of Ossie's palette propagates to the component:

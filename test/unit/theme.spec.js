@@ -104,7 +104,7 @@ describe('thème de la notation — tokens --ua-notation-*', () => {
     const tokens = Object.fromEntries(
       [ ...declared ]
         .filter(([ name ]) => name.startsWith('--ua-notation-'))
-        .map(([ name, value ]) => [ name.slice('--ua-notation-'.length), value.toUpperCase() ]));
+        .map(([ name, value ]) => [ name.slice('--ua-notation-'.length), resolve(value).toUpperCase() ]));
 
     const defaults = Object.fromEntries(
       Object.entries(NOTATION_DEFAULTS).map(([ key, value ]) => [ key, value.toUpperCase() ]));
@@ -120,6 +120,12 @@ describe('thème de la notation — tokens --ua-notation-*', () => {
   it('les libellés sont lisibles (AA) sur les blocs et les notes', () => {
     expect(contrast('var(--ua-notation-texte)', 'var(--ua-notation-element)')).toBeGreaterThanOrEqual(4.5);
     expect(contrast('var(--ua-notation-texte)', 'var(--ua-notation-note)')).toBeGreaterThanOrEqual(4.5);
+  });
+
+  it('le nom d\'un objet en erreur est lisible (AA) sur les blocs et la surface', () => {
+    for (const fond of [ '--ua-notation-element', '--ua-fond' ]) {
+      expect(contrast('var(--ua-notation-erreur)', `var(${ fond })`)).toBeGreaterThanOrEqual(4.5);
+    }
   });
 
   it('les relations se détachent des blocs et de la surface (≥ 3)', () => {

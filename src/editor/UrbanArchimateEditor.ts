@@ -204,6 +204,12 @@ export interface EditorOptions {
    * later by `setUntranslatedMark`.
    */
   untranslatedMark?: boolean;
+
+  /**
+   * The objects in error at creation (see `setObjectsInError`): the
+   * render twin of the exports gets those of the real editor.
+   */
+  objectsInError?: ObjectKey[];
 }
 
 /** Options of `fit()`: margin and zoom bounds of the framing. */
@@ -228,6 +234,11 @@ export interface FitOptions {
 const FIT_DEFAULTS: Required<FitOptions> = { padding: 40, minZoom: 0.6, maxZoom: 1 };
 
 type Listener = (payload: unknown) => void;
+
+/** What a drawn element shows of its object: its name, and its error. */
+interface ObjectDisplay extends DisplayedName {
+  enErreur: boolean;
+}
 
 /**
  * The component facade: loads a hydrated model, renders it through
@@ -273,6 +284,9 @@ export class UrbanArchimateEditor {
   private _pendingFit: Required<FitOptions> | null = null;
   private _untranslatedMark: boolean;
 
+  /** The objects the host reports in error (display state, never saved). */
+  private _objectsInError = new Set<ObjectKey>();
+
   /**
    * The model being drawn, for the cultures: set before an import, so
    * that the shapes it adds are named in the displayed culture.
@@ -282,6 +296,7 @@ export class UrbanArchimateEditor {
   constructor(options: EditorOptions) {
     this._readOnly = !!options.readOnly;
     this._untranslatedMark = options.untranslatedMark !== false;
+    this._objectsInError = new Set(options.objectsInError || []);
     this._delegates = options.delegates || {};
 
     // layout: [ toolbox | canvas ] inside the host container
@@ -588,7 +603,7 @@ export class UrbanArchimateEditor {
     // displayed culture before it is drawn; so is a label that shows
     // the object name
     eventBus.on('shape.add', 2000, (event: any) => {
-      this._nameInCulture(event.element);
+      this._applyDisplay(event.element);
     });
 
     // one selected element, as the selection event reports it
@@ -1099,81 +1114,86 @@ export class UrbanArchimateEditor {
   }
 
   /**
-   * The name a drawn element shows in the displayed culture: an
-   * element block (the name given by the rules), or a connection
-   * label that shows the object name. Null for anything else: notes,
-   * frames, generic elements, labels of other properties.
+   * What a drawn element shows of its object: its name in the displayed
+   * culture (with the « non traduit » flag) and whether the host reports
+   * the object in error. For an element block (the name given by the
+   * rules), or a connection label that shows the object name. Null for
+   * anything else: notes, frames, generic elements, labels of other
+   * properties.
    */
-  private _cultureNameOf(element: any): DisplayedName | null {
+  private _displayOf(element: any): ObjectDisplay | null {
+    let cle: ObjectKey | undefined;
+    let original: string;
+
     if (element.labelTarget) {
       if (element.uaRang === undefined || !element.uaNom) {
         return null;
       }
 
-      return this._nameIn(
-        element.labelTarget.businessObject?.hostKey,
-        element.uaTexteOrigine || '');
-    }
-
-    const businessObject = element.businessObject;
-
-    if (element.waypoints || !businessObject || businessObject.hostGeneric ||
-        !businessObject.hostKey || !businessObject.elementRef) {
-      return null;
-    }
-
-    return this._nameIn(businessObject.hostKey, businessObject.elementRef.name || '');
-  }
-
-  /** Names an element about to be drawn in the displayed culture. */
-  private _nameInCulture(element: any): void {
-    const name = this._cultureNameOf(element);
-
-    if (!name) {
-      return;
-    }
-
-    if (element.labelTarget) {
-      relabel(this._viewer.get('textRenderer', false), element, name.texte, name.nonTraduit);
+      cle = element.labelTarget.businessObject?.hostKey;
+      original = element.uaTexteOrigine || '';
     } else {
-      element.name = name.texte;
-      element.uaNonTraduit = name.nonTraduit;
+      const businessObject = element.businessObject;
+
+      if (element.waypoints || !businessObject || businessObject.hostGeneric ||
+          !businessObject.hostKey || !businessObject.elementRef) {
+        return null;
+      }
+
+      cle = businessObject.hostKey;
+      original = businessObject.elementRef.name || '';
     }
+
+    return {
+      ...this._nameIn(cle, original),
+      enErreur: cle !== undefined && this._objectsInError.has(cle)
+    };
   }
 
   /**
-   * Redraws the names of the displayed view in the displayed culture,
-   * in place: no reload, the geometry and the undo history stay. A
+   * Sets on an element what it shows of its object (see `_displayOf`).
+   * Returns whether anything changed.
+   */
+  private _applyDisplay(element: any): boolean {
+    const display = this._displayOf(element);
+
+    if (!display) {
+      return false;
+    }
+
+    const errorChanged = !!element.uaEnErreur !== display.enErreur;
+    element.uaEnErreur = display.enErreur;
+
+    if (element.labelTarget) {
+      return relabel(this._viewer.get('textRenderer', false), element,
+        display.texte, display.nonTraduit) || errorChanged;
+    }
+
+    const changed = element.name !== display.texte ||
+      !!element.uaNonTraduit !== display.nonTraduit || errorChanged;
+
+    element.name = display.texte;
+    element.uaNonTraduit = display.nonTraduit;
+
+    return changed;
+  }
+
+  /**
+   * Redraws the names of the displayed view in place — after a change
+   * of culture, of labels, of the « non traduit » mark or of the objects
+   * in error: no reload, the geometry and the undo history stay. A
    * label that was not drawn (empty original text) and now has a text
    * is created, as at the import of the view.
    */
-  private _redrawInCulture(): void {
+  private _redrawNames(): void {
     const registry = this._viewer.get('elementRegistry');
     const graphicsFactory = this._viewer.get('graphicsFactory');
     const eventBus = this._viewer.get('eventBus');
-    const textRenderer = this._viewer.get('textRenderer', false);
 
     for (const element of registry.getAll()) {
-      const name = this._cultureNameOf(element);
-
-      if (!name) {
-        continue;
-      }
-
-      let changed: boolean;
-
-      if (element.labelTarget) {
-        changed = relabel(textRenderer, element, name.texte, name.nonTraduit);
-      } else {
-        changed = element.name !== name.texte ||
-          !!element.uaNonTraduit !== name.nonTraduit;
-        element.name = name.texte;
-        element.uaNonTraduit = name.nonTraduit;
-      }
-
       const gfx = registry.getGraphics(element);
 
-      if (changed && gfx) {
+      if (this._applyDisplay(element) && gfx) {
         graphicsFactory.update('shape', element, gfx);
 
         // outlines and label highlights follow the new bounds
@@ -2262,7 +2282,7 @@ export class UrbanArchimateEditor {
     }
 
     if (displayedCulture(hydrated) !== displayedBefore) {
-      this._redrawInCulture();
+      this._redrawNames();
     }
 
     this._emitCultureChange();
@@ -2296,7 +2316,7 @@ export class UrbanArchimateEditor {
     this._untranslatedMark = value;
 
     if (this._hydrated) {
-      this._redrawInCulture();
+      this._redrawNames();
     }
   }
 
@@ -2325,7 +2345,7 @@ export class UrbanArchimateEditor {
       hydrated.culture_affichee = target;
     }
 
-    this._redrawInCulture();
+    this._redrawNames();
     this._emitCultureChange();
 
     if (!this._readOnly) {
@@ -2370,7 +2390,7 @@ export class UrbanArchimateEditor {
     }
 
     if (displayedCulture(hydrated) === code) {
-      this._redrawInCulture();
+      this._redrawNames();
     }
 
     this._emit('changed', { scope: 'model' });
@@ -2413,6 +2433,39 @@ export class UrbanArchimateEditor {
       cultures: this.getCultures(),
       culture_affichee: this.getDisplayedCulture()
     });
+  }
+
+  // ---------------------------------------------------------------------------
+  // Objects in error (ticket 71254f85)
+  // ---------------------------------------------------------------------------
+
+  /** The objects the host reports in error, as it gave them. */
+  getObjectsInError(): ObjectKey[] {
+    return [ ...this._objectsInError ];
+  }
+
+  /**
+   * Reports the objects in error (elements or relationships, by key):
+   * replaces the list. Their name is drawn in the error color of the
+   * theme (`--ua-notation-erreur`) — the block, the line and the other
+   * labels do not change —, on screen and in the image exports. A
+   * display state of the host: never saved by `save()`, no `changed`,
+   * kept across loads, allowed in read-only mode. A key unknown to the
+   * model is ignored.
+   */
+  setObjectsInError(cles: ObjectKey[]): void {
+    const next = new Set(checkObjectsInError(cles));
+
+    if (next.size === this._objectsInError.size &&
+        [ ...next ].every((cle) => this._objectsInError.has(cle))) {
+      return;
+    }
+
+    this._objectsInError = next;
+
+    if (this._hydrated) {
+      this._redrawNames();
+    }
   }
 
   /**
@@ -3654,7 +3707,10 @@ export class UrbanArchimateEditor {
       model: this._hydrated ? this._liveModel() : null,
       currentVueId: this._currentVue ? this._currentVue.id : null,
       tokenSource: this._canvasHost,
-      createEditor: renderTwinEditor,
+
+      // an export shows the state of the drawing: the objects in error
+      // too (never the « non traduit » mark)
+      createEditor: (container) => renderTwinEditor(container, this.getObjectsInError()),
       exchange: () => this.exportExchange()
     }, request);
   }
@@ -3662,12 +3718,14 @@ export class UrbanArchimateEditor {
   /**
    * Export of a hydrated model without any editor (an element loaded
    * but never attached to the page). `tokenSource` gives the theme
-   * tokens when it is in a document.
+   * tokens when it is in a document; `objectsInError` the objects the
+   * host reports in error (see `setObjectsInError`).
    */
   static exportModel(
       input: string | HydratedModel | null,
       request: ExportRequest,
-      tokenSource: Element | null = null
+      tokenSource: Element | null = null,
+      objectsInError: ObjectKey[] = []
   ): Promise<ExportResult> {
     let model: HydratedModel | null = null;
 
@@ -3681,7 +3739,7 @@ export class UrbanArchimateEditor {
       model,
       currentVueId: null,
       tokenSource,
-      createEditor: renderTwinEditor,
+      createEditor: (container) => renderTwinEditor(container, objectsInError),
       exchange: () => exportExchange(model!)
     }, request);
   }
@@ -3831,7 +3889,7 @@ function diagramFont(element: HTMLElement): string {
 export const NOTATION_KEYS = [
   'strategie', 'metier', 'application', 'technologie', 'physique',
   'implementation', 'motivation', 'autre', 'element', 'note',
-  'trait', 'relation', 'texte', 'fond'
+  'trait', 'relation', 'texte', 'fond', 'erreur'
 ] as const;
 
 /**
@@ -3861,9 +3919,25 @@ function notationTokens(element: HTMLElement): Record<string, string> {
 
 
 /** The read-only editor of the export render twin (src/export/twin.ts). */
-function renderTwinEditor(container: HTMLElement): UrbanArchimateEditor {
+/**
+ * Checks the list given to `setObjectsInError`: an array of keys
+ * (texts). Throws a `TypeError` otherwise. Returns a copy.
+ */
+export function checkObjectsInError(cles: unknown): ObjectKey[] {
+  if (!Array.isArray(cles) || cles.some((cle) => typeof cle !== 'string')) {
+    throw new TypeError('setObjectsInError : la liste doit être un tableau de clés (textes)');
+  }
+
+  return [ ...cles ];
+}
+
+function renderTwinEditor(
+    container: HTMLElement,
+    objectsInError: ObjectKey[] = []
+): UrbanArchimateEditor {
   return new UrbanArchimateEditor({
-    container, readOnly: true, propertyPanel: false, untranslatedMark: false
+    container, readOnly: true, propertyPanel: false, untranslatedMark: false,
+    objectsInError
   });
 }
 
