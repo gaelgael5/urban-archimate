@@ -14,6 +14,7 @@ import {
 } from '../rules/engine.ts';
 
 import { resolveViewGeometry } from '../model/geometry.ts';
+import { exchangeNames } from '../model/cultures.ts';
 
 const NS = 'http://www.opengroup.org/xsd/archimate/3.0/';
 const NS_XSI = 'http://www.w3.org/2001/XMLSchema-instance';
@@ -42,8 +43,8 @@ export function exportExchange(model: HydratedModel): string {
       escapeText(ir.documentation) }</documentation>`);
   }
 
-  writeElements(write, ir);
-  writeRelationships(write, ir);
+  writeElements(write, ir, model);
+  writeRelationships(write, ir, model);
   writePropertyDefinitions(write, ir);
   writeViews(write, ir, model);
 
@@ -120,7 +121,29 @@ function withGenerics(ir: ArchimateModelIR, model: HydratedModel): ArchimateMode
   };
 }
 
-function writeElements(write: (line: string) => void, ir: ArchimateModelIR): void {
+/**
+ * The `name` of an element or a relationship: one per language when
+ * the model has cultures (see `exchangeNames`), the displayed culture
+ * first; the original name only otherwise.
+ */
+function writeNames(
+    write: (line: string) => void,
+    model: HydratedModel,
+    cle: string,
+    original: string,
+    lang: string
+): void {
+  for (const name of exchangeNames(model, cle, original, lang)) {
+    write(`      <name xml:lang="${ escapeAttr(name.lang) }">${
+      escapeText(name.texte) }</name>`);
+  }
+}
+
+function writeElements(
+    write: (line: string) => void,
+    ir: ArchimateModelIR,
+    model: HydratedModel
+): void {
   if (!ir.elements.length) {
     return;
   }
@@ -132,8 +155,7 @@ function writeElements(write: (line: string) => void, ir: ArchimateModelIR): voi
       `    <element identifier="${ escapeAttr(element.id) }" ` +
       `xsi:type="${ escapeAttr(element.archimateType) }">`);
 
-    write(`      <name xml:lang="${ escapeAttr(ir.lang) }">${
-      escapeText(element.name || element.cle) }</name>`);
+    writeNames(write, model, element.cle, element.name || element.cle, ir.lang);
 
     if (element.documentation) {
       write(`      <documentation xml:lang="${ escapeAttr(ir.lang) }">${
@@ -148,7 +170,11 @@ function writeElements(write: (line: string) => void, ir: ArchimateModelIR): voi
   write('  </elements>');
 }
 
-function writeRelationships(write: (line: string) => void, ir: ArchimateModelIR): void {
+function writeRelationships(
+    write: (line: string) => void,
+    ir: ArchimateModelIR,
+    model: HydratedModel
+): void {
   if (!ir.relationships.length) {
     return;
   }
@@ -166,8 +192,7 @@ function writeRelationships(write: (line: string) => void, ir: ArchimateModelIR)
       `target="${ escapeAttr(relationship.target) }" ` +
       `xsi:type="${ escapeAttr(relationship.archimateType) }"${ attributes }>`);
 
-    write(`      <name xml:lang="${ escapeAttr(ir.lang) }">${
-      escapeText(relationship.name || relationship.cle) }</name>`);
+    writeNames(write, model, relationship.cle, relationship.name || relationship.cle, ir.lang);
 
     if (relationship.documentation) {
       write(`      <documentation xml:lang="${ escapeAttr(ir.lang) }">${

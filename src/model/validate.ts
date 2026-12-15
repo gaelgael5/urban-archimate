@@ -209,6 +209,17 @@ export function validateHydratedModel(
     }
   }
 
+  // a displayed culture that is not one of the cultures (a file
+  // written by hand): the original labels are drawn
+  if (model.culture_affichee !== undefined &&
+      !(model.cultures || []).includes(model.culture_affichee)) {
+    warnings.push({
+      code: 'culture-affichee-inconnue',
+      message: `la culture affichée « ${ model.culture_affichee } » n'est pas une culture du modèle : les libellés d'origine sont affichés`,
+      element: model.culture_affichee
+    });
+  }
+
   return { errors, warnings };
 }
 

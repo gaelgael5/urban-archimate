@@ -20,6 +20,7 @@ import type { HydratedModel, ModelView, ViewNode } from '../contract/types.ts';
 
 import { FULL_ELEMENT_MAP } from '../../lib/util/ModelUtil.js';
 import { applyRules } from '../rules/engine.ts';
+import { displayedName } from '../model/cultures.ts';
 
 import type { ExportWarning } from './types.ts';
 
@@ -202,7 +203,7 @@ function readView(model: HydratedModel, vue: ModelView) {
       const item: ElementItem = {
         kind: 'element',
         alias: alias(isJunction(element.archimateType) ? 'j' : 'e', node.id),
-        name: element.name || '',
+        name: displayedName(model, element.cle, element.name || '').texte,
         type: element.archimateType,
         children: []
       };
@@ -279,7 +280,7 @@ function readView(model: HydratedModel, vue: ModelView) {
       source,
       target,
       type: relation.archimateType,
-      name: relation.name || '',
+      name: displayedName(model, relation.cle, relation.name || '').texte,
       accessType: relation.attributes.accessType,
       directed: relation.archimateType !== 'Association' ||
         String(relation.attributes.isDirected) === 'true'

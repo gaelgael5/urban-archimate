@@ -296,7 +296,32 @@ export interface Model {
   relationships?: ObjectKey[];
 
   vues?: ModelView[];
+
+  /**
+   * Cultures of the model: BCP 47 codes (`en-GB`, `de`, `pt-BR`), in
+   * the order chosen by the host. Absent: the model is not translated.
+   */
+  cultures?: CultureCode[];
+
+  /**
+   * Culture the drawing shows: one of `cultures`. Absent: the original
+   * labels (the names given by the rules).
+   */
+  culture_affichee?: CultureCode;
+
+  /** Labels by culture, then by object key (element or relation). */
+  libelles?: CultureLabels;
 }
+
+/** A BCP 47 culture code, as written in `cultures`. */
+export type CultureCode = string;
+
+/**
+ * Labels by culture, then by object key: the text drawn for that
+ * object when the culture is displayed. A label holds for the model,
+ * whatever the number of placements of the object.
+ */
+export type CultureLabels = Record<CultureCode, Record<ObjectKey, string>>;
 
 /**
  * The hydrated model the host passes to the component: same document,
@@ -321,6 +346,15 @@ export interface HydratedModel {
   relationships?: ObjectKey[];
 
   vues?: ModelView[];
+
+  /** See {@link Model.cultures}. */
+  cultures?: CultureCode[];
+
+  /** See {@link Model.culture_affichee}. */
+  culture_affichee?: CultureCode;
+
+  /** See {@link Model.libelles}. */
+  libelles?: CultureLabels;
 }
 
 // ---------------------------------------------------------------------------
@@ -758,6 +792,19 @@ export interface SaveResult {
 // Events
 // ---------------------------------------------------------------------------
 
+/**
+ * Emitted whenever the cultures or the displayed culture change, at
+ * load included (`culture-change`).
+ */
+export interface CultureChangeEvent {
+
+  /** The cultures of the model, in their order. */
+  cultures: CultureCode[];
+
+  /** The displayed culture, or null: the original labels. */
+  culture_affichee: CultureCode | null;
+}
+
 /** Emitted on every modification (for the host "modified" indicator). */
 export interface ChangedEvent {
 
@@ -848,7 +895,8 @@ export interface SearchCandidate extends ObjectMatch {
 
 /** Event names used by the component. */
 export type EventName =
-  'changed' | 'selection' | 'vue.changed' | 'import.done' | 'copy' | 'paste';
+  'changed' | 'selection' | 'vue.changed' | 'import.done' | 'copy' | 'paste' |
+  'culture-change';
 
 // ---------------------------------------------------------------------------
 // Errors

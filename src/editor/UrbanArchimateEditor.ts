@@ -42,18 +42,32 @@ import { absorbPasteTypes, checkPasteResult, reportLines } from './paste.ts';
 import {
   clampLargeur,
   createLabelsForConnection,
+  cultureProps,
   defaultGeometries,
   labelCenter,
   labelLargeurDefaut,
   labelMarges,
   measureLabel,
+  relabel,
   resolveLabels,
   storedGeometry,
   type ResolvedLabel
 } from './connection-labels.ts';
 
+import {
+  CultureError,
+  checkCultureList,
+  checkKnownCulture,
+  displayedCulture,
+  displayedName,
+  labelIn,
+  labelsOf,
+  type DisplayedName
+} from '../model/cultures.ts';
+
 import type {
   CartographyObject,
+  CultureCode,
   Delegates,
   NewView,
   Generic,
@@ -182,6 +196,13 @@ export interface EditorOptions {
    * are independent and start open (the 0.2.0 behavior).
    */
   toolboxAccordeon?: boolean;
+
+  /**
+   * The « non traduit » mark on the names drawn in their original
+   * text while a culture is displayed (default true). The render twin
+   * of the exports turns it off: an export never shows it.
+   */
+  untranslatedMark?: boolean;
 }
 
 /** Options of `fit()`: margin and zoom bounds of the framing. */
@@ -249,9 +270,17 @@ export class UrbanArchimateEditor {
   private _toolboxSignature = '';
   private _placing = false;
   private _pendingFit: Required<FitOptions> | null = null;
+  private _untranslatedMark: boolean;
+
+  /**
+   * The model being drawn, for the cultures: set before an import, so
+   * that the shapes it adds are named in the displayed culture.
+   */
+  private _drawing: HydratedModel | null = null;
 
   constructor(options: EditorOptions) {
     this._readOnly = !!options.readOnly;
+    this._untranslatedMark = options.untranslatedMark !== false;
     this._delegates = options.delegates || {};
 
     // layout: [ toolbox | canvas ] inside the host container
@@ -553,6 +582,14 @@ export class UrbanArchimateEditor {
       this._createConnectionLabels();
     });
 
+    // cultures: every element block added to the canvas (import of a
+    // view, placement, paste, undo of a removal) is named in the
+    // displayed culture before it is drawn; so is a label that shows
+    // the object name
+    eventBus.on('shape.add', 2000, (event: any) => {
+      this._nameInCulture(event.element);
+    });
+
     // one selected element, as the selection event reports it
     const selectionEntryOf = (selected: any) => {
       const businessObject = selected.businessObject || {};
@@ -678,6 +715,11 @@ export class UrbanArchimateEditor {
     this._contextMenu.close();
     this._notice.hide();
 
+    // the shapes of the import are named in the displayed culture of
+    // the model being loaded
+    const drawingBefore = this._drawing;
+    this._drawing = model;
+
     this._importing = true;
     try {
       await this._viewer.importModel(built.model, firstView, built.elementsById);
@@ -685,6 +727,9 @@ export class UrbanArchimateEditor {
       if (typeof this._viewer._collectIds === 'function') {
         this._viewer._collectIds(built.model, { elementsById: built.elementsById });
       }
+    } catch (error) {
+      this._drawing = drawingBefore;
+      throw error;
     } finally {
       this._importing = false;
     }
@@ -706,6 +751,9 @@ export class UrbanArchimateEditor {
     this._toolbox?.collapseAll();
 
     this._emit('import.done', { warnings });
+
+    // the host fills its culture controls from here, for every model
+    this._emitCultureChange();
 
     return { warnings };
   }
@@ -1023,9 +1071,116 @@ export class UrbanArchimateEditor {
 
     return {
       labels: resolveLabels(
-        objet, schema, businessObject.relationshipRef?.name),
+        objet, schema, businessObject.relationshipRef?.name,
+        (original) => this._nameIn(cle, original)),
       marges: labelMarges(schema)
     };
+  }
+
+  // ---------------------------------------------------------------------------
+  // Cultures (ticket 131fe275)
+  // ---------------------------------------------------------------------------
+
+  /**
+   * The name drawn for an object, from its original text: its label in
+   * the displayed culture, or the original — marked « non traduit »
+   * while a culture is displayed (not in the exports).
+   */
+  private _nameIn(cle: ObjectKey | undefined, original: string): DisplayedName {
+    const shown = this._drawing
+      ? displayedName(this._drawing, cle, original)
+      : { texte: original, nonTraduit: false };
+
+    return {
+      texte: shown.texte,
+      nonTraduit: shown.nonTraduit && this._untranslatedMark
+    };
+  }
+
+  /**
+   * The name a drawn element shows in the displayed culture: an
+   * element block (the name given by the rules), or a connection
+   * label that shows the object name. Null for anything else: notes,
+   * frames, generic elements, labels of other properties.
+   */
+  private _cultureNameOf(element: any): DisplayedName | null {
+    if (element.labelTarget) {
+      if (element.uaRang === undefined || !element.uaNom) {
+        return null;
+      }
+
+      return this._nameIn(
+        element.labelTarget.businessObject?.hostKey,
+        element.uaTexteOrigine || '');
+    }
+
+    const businessObject = element.businessObject;
+
+    if (element.waypoints || !businessObject || businessObject.hostGeneric ||
+        !businessObject.hostKey || !businessObject.elementRef) {
+      return null;
+    }
+
+    return this._nameIn(businessObject.hostKey, businessObject.elementRef.name || '');
+  }
+
+  /** Names an element about to be drawn in the displayed culture. */
+  private _nameInCulture(element: any): void {
+    const name = this._cultureNameOf(element);
+
+    if (!name) {
+      return;
+    }
+
+    if (element.labelTarget) {
+      relabel(this._viewer.get('textRenderer', false), element, name.texte, name.nonTraduit);
+    } else {
+      element.name = name.texte;
+      element.uaNonTraduit = name.nonTraduit;
+    }
+  }
+
+  /**
+   * Redraws the names of the displayed view in the displayed culture,
+   * in place: no reload, the geometry and the undo history stay. A
+   * label that was not drawn (empty original text) and now has a text
+   * is created, as at the import of the view.
+   */
+  private _redrawInCulture(): void {
+    const registry = this._viewer.get('elementRegistry');
+    const graphicsFactory = this._viewer.get('graphicsFactory');
+    const eventBus = this._viewer.get('eventBus');
+    const textRenderer = this._viewer.get('textRenderer', false);
+
+    for (const element of registry.getAll()) {
+      const name = this._cultureNameOf(element);
+
+      if (!name) {
+        continue;
+      }
+
+      let changed: boolean;
+
+      if (element.labelTarget) {
+        changed = relabel(textRenderer, element, name.texte, name.nonTraduit);
+      } else {
+        changed = element.name !== name.texte ||
+          !!element.uaNonTraduit !== name.nonTraduit;
+        element.name = name.texte;
+        element.uaNonTraduit = name.nonTraduit;
+      }
+
+      const gfx = registry.getGraphics(element);
+
+      if (changed && gfx) {
+        graphicsFactory.update('shape', element, gfx);
+
+        // outlines and label highlights follow the new bounds
+        eventBus.fire('shape.changed', { element, gfx });
+      }
+    }
+
+    this._createConnectionLabels();
   }
 
   /**
@@ -1090,6 +1245,7 @@ export class UrbanArchimateEditor {
         uaDefaut: defauts[ rang ],
         uaLargeurDefaut: labelLargeurDefaut(
           textRenderer, etiquette, mesure, largeurs[ rang ]),
+        ...cultureProps(etiquette),
         width: mesure.width,
         height: mesure.height
       });
@@ -2016,8 +2172,11 @@ export class UrbanArchimateEditor {
     };
 
     const etiquettes = isRelationship
-      ? resolveLabels(objet, schemas.get(objet.type), traduit.name)
+      ? resolveLabels(objet, schemas.get(objet.type), traduit.name,
+        (original) => this._nameIn(objet.cle, original))
       : null;
+
+    const textRenderer = this._viewer.get('textRenderer', false);
 
     for (const element of registry.getAll()) {
       if (!placesConcept(element)) {
@@ -2026,8 +2185,20 @@ export class UrbanArchimateEditor {
 
       if (element.labelTarget && element.uaRang !== undefined) {
         // a configured connection label: its own value, recomputed
+        // (in the displayed culture when it shows the name)
         const etiquette = etiquettes && etiquettes[ element.uaRang ];
-        element.name = etiquette ? etiquette.texte : '';
+
+        if (etiquette) {
+          Object.assign(element, cultureProps(etiquette));
+        }
+
+        relabel(textRenderer, element,
+          etiquette ? etiquette.texte : '', !!etiquette?.nonTraduit);
+      } else if (!element.waypoints) {
+        const name = this._nameIn(objet.cle, traduit.name || '');
+
+        element.name = name.texte;
+        element.uaNonTraduit = name.nonTraduit;
       } else {
         element.name = traduit.name;
       }
@@ -2048,6 +2219,173 @@ export class UrbanArchimateEditor {
         selected.businessObject.hostKey === objet.cle) {
       this._showSelectionInGrid(objet.cle);
     }
+  }
+
+  // ---------------------------------------------------------------------------
+  // Cultures: API for the host (ticket 131fe275)
+  // ---------------------------------------------------------------------------
+
+  /** The cultures of the model, in their order ([] without any). */
+  getCultures(): CultureCode[] {
+    return [ ...(this._hydrated?.cultures || []) ];
+  }
+
+  /**
+   * Sets the cultures of the model (BCP 47 codes, in the host's order).
+   * A culture taken out loses its labels; when it was the displayed
+   * one, the drawing goes back to the original labels. Emits
+   * `culture-change` and `changed` (scope `model`); nothing when the
+   * list is the same.
+   */
+  setCultures(cultures: CultureCode[]): void {
+    const hydrated = this._cultureModel('setCultures', true);
+    const list = checkCultureList(cultures);
+    const before = hydrated.cultures || [];
+
+    if (list.length === before.length && list.every((code, index) => code === before[ index ])) {
+      return;
+    }
+
+    const displayedBefore = displayedCulture(hydrated);
+
+    hydrated.cultures = list;
+
+    for (const culture of Object.keys(hydrated.libelles || {})) {
+      if (!list.includes(culture)) {
+        delete hydrated.libelles![ culture ];
+      }
+    }
+
+    if (hydrated.culture_affichee !== undefined && !list.includes(hydrated.culture_affichee)) {
+      delete hydrated.culture_affichee;
+    }
+
+    if (displayedCulture(hydrated) !== displayedBefore) {
+      this._redrawInCulture();
+    }
+
+    this._emitCultureChange();
+    this._emit('changed', { scope: 'model' });
+  }
+
+  /** The culture the drawing shows, or null: the original labels. */
+  getDisplayedCulture(): CultureCode | null {
+    return this._hydrated ? displayedCulture(this._hydrated) : null;
+  }
+
+  /**
+   * Shows the drawing in one of the cultures of the model, or in the
+   * original labels (null): redrawn in place, no reload, the geometry
+   * does not change. Allowed in read-only mode, to read a diagram in
+   * another language: `culture-change` only. In edit mode the choice
+   * is saved: `changed` (scope `model`) too.
+   */
+  setDisplayedCulture(culture: CultureCode | null): void {
+    const hydrated = this._cultureModel('setDisplayedCulture', false);
+
+    const target = culture === null
+      ? null
+      : checkKnownCulture(hydrated, culture, 'setDisplayedCulture');
+
+    if (target === displayedCulture(hydrated) &&
+        (hydrated.culture_affichee ?? null) === target) {
+      return;
+    }
+
+    if (target === null) {
+      delete hydrated.culture_affichee;
+    } else {
+      hydrated.culture_affichee = target;
+    }
+
+    this._redrawInCulture();
+    this._emitCultureChange();
+
+    if (!this._readOnly) {
+      this._emit('changed', { scope: 'model' });
+    }
+  }
+
+  /**
+   * Sets the label of an object (element or relation) in one of the
+   * cultures; null or an empty text removes it. The label holds for
+   * the model, wherever the object is placed. Emits `changed` (scope
+   * `model`); nothing when the label is the same.
+   */
+  setLabel(culture: CultureCode, cle: ObjectKey, texte: string | null): void {
+    const hydrated = this._cultureModel('setLabel', true);
+    const code = checkKnownCulture(hydrated, culture, 'setLabel');
+
+    if (typeof cle !== 'string' || !this._liveObject(cle)) {
+      throw new CultureError('objet-inconnu',
+        `setLabel : « ${ String(cle) } » n'est ni un élément ni une relation du modèle`);
+    }
+
+    if (texte !== null && texte !== undefined && typeof texte !== 'string') {
+      throw new CultureError('libelle-invalide',
+        'setLabel : le libellé doit être un texte, ou null pour le retirer');
+    }
+
+    const value = typeof texte === 'string' && texte.trim() ? texte.trim() : null;
+    const current = hydrated.libelles?.[ code ]?.[ cle ];
+
+    if ((current ?? null) === value) {
+      return;
+    }
+
+    const libelles = hydrated.libelles || (hydrated.libelles = {});
+    const ofCulture = libelles[ code ] || (libelles[ code ] = {});
+
+    if (value === null) {
+      delete ofCulture[ cle ];
+    } else {
+      ofCulture[ cle ] = value;
+    }
+
+    if (displayedCulture(hydrated) === code) {
+      this._redrawInCulture();
+    }
+
+    this._emit('changed', { scope: 'model' });
+  }
+
+  /**
+   * The labels of an object, by culture, in the order of the cultures
+   * (for the host's property grid, at selection).
+   */
+  getLabels(cle: ObjectKey): Record<CultureCode, string> {
+    return this._hydrated ? labelsOf(this._hydrated, cle) : {};
+  }
+
+  /**
+   * How many labels of a culture `save()` writes: what taking that
+   * culture out would remove (for the host's confirmation).
+   */
+  countLabels(culture: CultureCode): number {
+    const hydrated = this._cultureModel('countLabels', false);
+    const code = checkKnownCulture(hydrated, culture, 'countLabels');
+
+    return Object.keys(this.save().modele.libelles?.[ code ] || {}).length;
+  }
+
+  /** The loaded model, for a culture call (refused without, or read-only for a change). */
+  private _cultureModel(call: string, change: boolean): HydratedModel {
+    if (!this._hydrated || !this._built) {
+      throw new CultureError('aucun-modele', `${ call } : aucun modèle chargé`);
+    }
+
+    if (change && this._readOnly) {
+      throw new CultureError('lecture-seule', `${ call } : impossible en lecture seule`);
+    }
+
+    return this._hydrated;
+  }
+
+  private _emitCultureChange(): void {
+    this._emit('culture-change', {
+      cultures: this.getCultures(),
+      culture_affichee: this.getDisplayedCulture()
+    });
   }
 
   /**
@@ -3177,13 +3515,13 @@ export class UrbanArchimateEditor {
 
     // every placed object carries data (checked at load, absorbed at
     // drop and connect); the host gets copies, it cannot alter the model
-    const objects: (ObjectMatch & { objet: CartographyObject })[] = [];
+    const objects: (ObjectMatch & { original?: string, objet: CartographyObject })[] = [];
 
-    for (const { cle, libelle } of placed.values()) {
+    for (const { cle, libelle, original } of placed.values()) {
       const objet = this._liveObject(cle);
 
       if (objet) {
-        objects.push({ cle, libelle, objet: structuredClone(objet) });
+        objects.push({ cle, libelle, original, objet: structuredClone(objet) });
       }
     }
 
@@ -3248,7 +3586,11 @@ export class UrbanArchimateEditor {
 
   /** The objects placed in the views of the live model, by key. */
   private _placedObjects(): Map<ObjectKey, PlacedObject> {
-    return placedObjects(this._hydrated!.vues || [], this._built!.viewsByVueId);
+    const hydrated = this._hydrated!;
+    const culture = displayedCulture(hydrated);
+
+    return placedObjects(hydrated.vues || [], this._built!.viewsByVueId,
+      (cle) => (culture === null ? undefined : labelIn(hydrated, culture, cle)));
   }
 
   /**
@@ -3493,7 +3835,9 @@ function notationTokens(element: HTMLElement): Record<string, string> {
 
 /** The read-only editor of the export render twin (src/export/twin.ts). */
 function renderTwinEditor(container: HTMLElement): UrbanArchimateEditor {
-  return new UrbanArchimateEditor({ container, readOnly: true, propertyPanel: false });
+  return new UrbanArchimateEditor({
+    container, readOnly: true, propertyPanel: false, untranslatedMark: false
+  });
 }
 
 /** Checks the answer of the `addView` delegate (see `_requestAddView`). */
