@@ -66,7 +66,8 @@ de ces objets. Il ne touche jamais au disque : c'est l'hôte qui lit et
   change pas. Le dessin, la recherche et les exports suivent la culture
   affichée ; un objet sans libellé dans cette culture garde son nom
   d'origine, en italique avec une petite marque « non traduit »
-  (absente des exports). L'hôte fait la saisie dans sa grille
+  (absente des exports, et retirée par l'attribut
+  `no-untranslated-mark` pour un diagramme montré à des lecteurs). L'hôte fait la saisie dans sa grille
   (`setCultures`, `setDisplayedCulture`, `setLabel`, `getLabels`,
   `countLabels`, événement `culture-change`). Voir le
   [contrat](./docs/contrat.md#cultures-dun-modèle).
@@ -88,7 +89,7 @@ embarque le JS construit, les types TypeScript du contrat, le JSON
 Schema du modèle hydraté et les notices de licence.
 
 ```bash
-pip install urban-archimate==0.13.0
+pip install urban-archimate==0.14.0
 ```
 
 ```python

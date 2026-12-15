@@ -470,3 +470,113 @@ describe('cultures d\'un modèle (ticket 131fe275)', () => {
     });
   });
 });
+
+describe('attribut no-untranslated-mark (ticket 50e8d9ff)', () => {
+
+  afterEach(() => {
+    document.querySelectorAll('urban-archimate').forEach((element) => element.remove());
+  });
+
+  async function shown(attributes = [], input = model()) {
+    const element = document.createElement('urban-archimate');
+    element.setAttribute('style', 'display:block;width:1200px;height:800px');
+
+    for (const attribute of attributes) {
+      element.setAttribute(attribute, '');
+    }
+
+    document.body.appendChild(element);
+
+    const changed = [];
+    element.addEventListener('changed', (event) => changed.push(event.detail));
+
+    await element.loadModel(input);
+
+    return { element, changed };
+  }
+
+  const registryOf = (element) => element.editor.getDiagram().get('elementRegistry');
+  const marks = (element) => element.shadowRoot.querySelectorAll('.ua-non-traduit').length;
+  const italic = (element, id) => getComputedStyle(registryOf(element).getGraphics(id)
+    .querySelector('text')).fontStyle;
+
+  it('sans l\'attribut : la marque de la 0.13.0 (non-régression)', async () => {
+    const { element } = await shown();
+
+    expect(element.noUntranslatedMark).toBe(false);
+    expect(element.editor.getUntranslatedMark()).toBe(true);
+    expect(marks(element)).toBe(3);
+    expect(italic(element, 'n-VUE-1-NA')).toBe('italic');
+  });
+
+  it('posé avant le chargement : le nom d\'origine, sans cercle ni italique', async () => {
+    const { element } = await shown([ 'no-untranslated-mark' ]);
+    const registry = registryOf(element);
+
+    expect(element.noUntranslatedMark).toBe(true);
+    expect(element.editor.getUntranslatedMark()).toBe(false);
+
+    // la traduction reste, l'objet sans libellé garde son nom d'origine
+    expect(registry.get('n-VUE-1-NB').name).toBe('Book catalogue');
+    expect(registry.get('n-VUE-1-NA').name).toBe('Prêt de livres');
+    expect(registry.get('n-VUE-1-NA').uaNonTraduit).toBeFalsy();
+    expect(registry.get('c-VUE-1-C2_label_0').name).toBe('sert');
+
+    expect(marks(element)).toBe(0);
+    expect(italic(element, 'n-VUE-1-NA')).toBe('normal');
+    expect(getComputedStyle(registry.getGraphics('c-VUE-1-C2_label_0')
+      .querySelector('text')).fontStyle).toBe('normal');
+  });
+
+  it('posé puis retiré après le chargement : redessiné sur place, sans `changed`', async () => {
+    const { element, changed } = await shown();
+    const editor = element.editor;
+
+    // un changement depuis le chargement : il doit survivre (pas de rechargement)
+    element.setLabel('en-GB', 'APP-SIGB', 'Loans system');
+    changed.length = 0;
+
+    element.noUntranslatedMark = true;
+
+    expect(element.hasAttribute('no-untranslated-mark')).toBe(true);
+    expect(element.editor).toBe(editor);
+    expect(marks(element)).toBe(0);
+    expect(italic(element, 'n-VUE-1-NA')).toBe('normal');
+    expect(registryOf(element).get('n-VUE-1-NC').name).toBe('Loans system');
+
+    element.removeAttribute('no-untranslated-mark');
+
+    expect(element.editor).toBe(editor);
+    expect(marks(element)).toBe(2);
+    expect(italic(element, 'n-VUE-1-NA')).toBe('italic');
+    expect(changed).toEqual([]);
+
+    // le modèle n'a pas bougé
+    expect(element.save().modele.libelles[ 'en-GB' ][ 'APP-SIGB' ]).toBe('Loans system');
+  });
+
+  it('indépendant de read-only : lecture seule avec la marque, édition sans', async () => {
+    const lecture = await shown([ 'read-only' ]);
+    expect(marks(lecture.element)).toBe(3);
+
+    const edition = await shown([ 'no-untranslated-mark' ]);
+    expect(edition.element.readOnly).toBe(false);
+    expect(marks(edition.element)).toBe(0);
+
+    // et en lecture seule, l'attribut agit aussi
+    lecture.element.noUntranslatedMark = true;
+    expect(marks(lecture.element)).toBe(0);
+    expect(lecture.changed).toEqual([]);
+  });
+
+  it('les exports restent sans marque, avec ou sans l\'attribut', async () => {
+    for (const attributes of [ [], [ 'no-untranslated-mark' ] ]) {
+      const { element } = await shown(attributes);
+      const svg = (await element.exportDiagram({ format: 'svg' })).content;
+
+      expect(svg).not.toContain('ua-non-traduit');
+      expect(svg).not.toContain('italic');
+      element.remove();
+    }
+  });
+});

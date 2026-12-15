@@ -200,7 +200,8 @@ export interface EditorOptions {
   /**
    * The « non traduit » mark on the names drawn in their original
    * text while a culture is displayed (default true). The render twin
-   * of the exports turns it off: an export never shows it.
+   * of the exports turns it off: an export never shows it. Changed
+   * later by `setUntranslatedMark`.
    */
   untranslatedMark?: boolean;
 }
@@ -2271,6 +2272,32 @@ export class UrbanArchimateEditor {
   /** The culture the drawing shows, or null: the original labels. */
   getDisplayedCulture(): CultureCode | null {
     return this._hydrated ? displayedCulture(this._hydrated) : null;
+  }
+
+  /** Whether the « non traduit » mark is drawn (true by default). */
+  getUntranslatedMark(): boolean {
+    return this._untranslatedMark;
+  }
+
+  /**
+   * Shows or hides the « non traduit » mark (italics and ring) of the
+   * names drawn in their original text: useful to the translator in
+   * the editor, not to a reader. Redrawn in place, no reload, no
+   * event; the text stays the original one. The exports never show
+   * it. Independent of read-only mode.
+   */
+  setUntranslatedMark(visible: boolean): void {
+    const value = !!visible;
+
+    if (value === this._untranslatedMark) {
+      return;
+    }
+
+    this._untranslatedMark = value;
+
+    if (this._hydrated) {
+      this._redrawInCulture();
+    }
   }
 
   /**

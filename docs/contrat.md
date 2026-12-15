@@ -150,6 +150,7 @@ L'élément personnalisé porte le même contrat que la façade
 | `read-only` | `readOnly` | lecture seule : aucune modification, aucun événement de modification |
 | `no-properties` | `noProperties` | masque la grille de propriétés intégrée (l'hôte branche la sienne) |
 | `toolbox-accordeon` | `toolboxAccordeon` | boîte à outils en accordéon (voir plus bas) |
+| `no-untranslated-mark` | `noUntranslatedMark` | dessine sans la marque « non traduit » (voir « Cultures d'un modèle ») |
 
 | Méthode | Rôle |
 |---|---|
@@ -507,8 +508,17 @@ dessiné en italique avec une petite marque ronde (« Non traduit » au
 survol), de la couleur du texte de la notation
 (`--ua-notation-texte`) : elle suit le thème. Changer de culture
 affichée redessine sur place : pas de rechargement, la géométrie ne
-bouge pas, l'historique d'annulation est gardé. La façade accepte
-l'option `untranslatedMark: false` pour dessiner sans la marque.
+bouge pas, l'historique d'annulation est gardé.
+
+La marque sert à la personne qui traduit, pas au lecteur. L'attribut
+**`no-untranslated-mark`** (propriété `noUntranslatedMark`) la retire :
+le nom d'origine est dessiné sans italique ni cercle. On peut le poser
+avant ou après `loadModel` ; le poser ou le retirer redessine sur
+place, sans rechargement et sans événement (les changements faits
+depuis le chargement restent). Il est indépendant de `read-only`. La
+façade fait de même avec `setUntranslatedMark(false)` (lu par
+`getUntranslatedMark()`) ou l'option `untranslatedMark: false`. Les
+exports ne montrent jamais la marque.
 
 **Recherche.** `search` trouve un objet par son libellé d'origine
 comme par son libellé dans la culture affichée ; le `libelle` rendu
