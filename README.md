@@ -76,6 +76,10 @@ files.
   replaces the default label (the name). In the text exports,
   the name of an element or a relationship is replaced by its label in
   the displayed culture when it has one.
+- **Objects in error**: the host reports objects by key
+  (`setObjectsInError`); their name is drawn in red — the text only,
+  in the image exports too —, never saved and without any event. See
+  the [contract](./docs/contract.md#objects-in-error).
 - Read-only mode, theme through CSS variables (`--ua-*`).
 
 ## Install and use
@@ -85,7 +89,7 @@ ships the built JS, the TypeScript types of the contract, the JSON
 Schema of the hydrated model and the license notices.
 
 ```bash
-pip install urban-archimate==0.14.0
+pip install urban-archimate==0.15.0
 ```
 
 ```python

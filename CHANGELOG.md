@@ -3,6 +3,23 @@
 Versionnage sémantique. Le paquet est publié sur PyPI
 (`pip install urban-archimate==x.y.z`) à chaque étiquette `vx.y.z`.
 
+## 0.15.0 — 15 décembre 2026
+
+- **Objets en erreur** : l'hôte signale des éléments ou des relations
+  par leur clé, `setObjectsInError(cles)` (remplace la liste) et
+  `getObjectsInError()`, sur l'élément et la façade (option
+  `objectsInError`). Leur nom est dessiné en rouge : le nom dans le
+  bloc d'un élément, l'étiquette du nom d'une relation (avec
+  `x-etiquettes`, chaque étiquette `$.nom` ; les autres gardent leur
+  couleur). Le bloc et le trait ne changent pas. Nouveau token
+  `--ua-notation-erreur`, par défaut `--ua-erreur` (suit le thème
+  sombre de l'hôte). Avec une culture, l'italique et le cercle « non
+  traduit » restent, en rouge. Exports SVG et PNG compris.
+- **État d'affichage seulement** : jamais écrit par `save()`, aucun
+  événement, pas d'historique d'annulation ; redessiné sur place. Une
+  clé inconnue est ignorée. **Sans objet en erreur, rien ne change**,
+  dessin et exports.
+
 ## 0.14.0 — 15 décembre 2026
 
 - **Attribut `no-untranslated-mark`** (propriété `noUntranslatedMark`)

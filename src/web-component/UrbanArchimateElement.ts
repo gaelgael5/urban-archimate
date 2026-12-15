@@ -27,7 +27,11 @@ import type {
   SaveResult
 } from '../contract/types.ts';
 
-import { UrbanArchimateEditor, type FitOptions } from '../editor/UrbanArchimateEditor.ts';
+import {
+  UrbanArchimateEditor,
+  checkObjectsInError,
+  type FitOptions
+} from '../editor/UrbanArchimateEditor.ts';
 import { COMPONENT_STYLES } from './styles.ts';
 
 import { loadHydratedModel, vueToOpen } from '../model/load.ts';
@@ -50,6 +54,11 @@ export class UrbanArchimateElement extends HTMLElement {
   private _delegates: Delegates = {};
   private _lastInput: string | HydratedModel | null = null;
   private _lastOptions: LoadOptions = {};
+
+  // the objects in error live on the element: they survive a rebuild of
+  // the editor (attribute change, attach) and serve the exports of an
+  // element never attached
+  private _objectsInError: ObjectKey[] = [];
 
   constructor() {
     super();
@@ -330,6 +339,23 @@ export class UrbanArchimateElement extends HTMLElement {
     return this._attachedEditor().countLabels(culture);
   }
 
+  /** The objects the host reports in error. */
+  getObjectsInError(): ObjectKey[] {
+    return [ ...this._objectsInError ];
+  }
+
+  /**
+   * Reports the objects in error (elements or relationships, by key):
+   * replaces the list; `[]` clears it. Their name is drawn in the error
+   * color (`--ua-notation-erreur`), on screen and in the image exports.
+   * Never saved, no event, allowed in read-only mode and before the
+   * element is attached; a key unknown to the model is ignored.
+   */
+  setObjectsInError(cles: ObjectKey[]): void {
+    this._objectsInError = checkObjectsInError(cles);
+    this._editor?.setObjectsInError(this._objectsInError);
+  }
+
   private _attachedEditor(): UrbanArchimateEditor {
     if (!this._editor) {
       throw new Error('composant non attaché au document');
@@ -468,7 +494,8 @@ export class UrbanArchimateElement extends HTMLElement {
       return this._editor.exportDiagram(request);
     }
 
-    return UrbanArchimateEditor.exportModel(this._lastInput, request, this);
+    return UrbanArchimateEditor.exportModel(
+      this._lastInput, request, this, this._objectsInError);
   }
 
   async setCurrentVue(vueId: string): Promise<void> {
@@ -495,7 +522,8 @@ export class UrbanArchimateElement extends HTMLElement {
       readOnly: this.readOnly,
       propertyPanel: !this.noProperties,
       toolboxAccordeon: this.toolboxAccordeon,
-      untranslatedMark: !this.noUntranslatedMark
+      untranslatedMark: !this.noUntranslatedMark,
+      objectsInError: this._objectsInError
     });
 
     this._editor.on('changed', (detail) => this._dispatch('changed', detail));

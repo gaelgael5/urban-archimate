@@ -175,6 +175,7 @@ L'élément personnalisé porte le même contrat que la façade
 | `attachGeneric(nodeId)` | « Rattacher à un objet » sur un élément générique ; rend une promesse de booléen (voir « Éléments génériques ») |
 | `associateLink(connectionId)` | « Associer à une relation » sur un lien dessiné seulement (voir « Éléments génériques ») |
 | `getCultures()`, `setCultures(cultures)`, `getDisplayedCulture()`, `setDisplayedCulture(culture)`, `setLabel(culture, cle, texte)`, `getLabels(cle)`, `countLabels(culture)` | les cultures du modèle et les libellés par culture (voir « Cultures d'un modèle ») |
+| `setObjectsInError(cles)`, `getObjectsInError()` | les objets que l'hôte signale en erreur, dont le nom est dessiné en rouge (voir « Objets en erreur ») |
 | `editor` (propriété) | la façade `UrbanArchimateEditor` sous-jacente |
 
 **Cadrer : `fit(options?)`.** Centre le dessin de la vue affichée sur
@@ -571,6 +572,48 @@ d'origine, dans la langue des règles (`lang`) ; puis les libellés des
 autres cultures, dans leur ordre. Une langue déjà écrite n'est pas
 répétée (comparaison sans casse). Sans cultures, l'export est le même
 qu'avant.
+
+## Objets en erreur
+
+L'hôte peut signaler des objets **en erreur** — un objet disparu ou
+incohérent que l'hôte a remplacé par « ⚠ Disparu : CLÉ », par exemple.
+Leur nom est dessiné en rouge pour qu'on les repère sur le diagramme.
+
+```js
+diagramme.setObjectsInError([ 'APP-01', 'FLX-07' ]);  // remplace la liste
+diagramme.getObjectsInError();                         // [ 'APP-01', 'FLX-07' ]
+diagramme.setObjectsInError([]);                       // plus rien en erreur
+```
+
+- **Ce qui devient rouge : le texte seulement.** Pour un élément, le
+  nom dans son bloc ; le bloc, sa bande et son pictogramme ne changent
+  pas. Pour une relation, l'étiquette de son nom : avec `x-etiquettes`,
+  **chaque étiquette dont la valeur est le nom** (`$.nom`), les autres
+  gardent leur couleur ; sans, l'étiquette par défaut. Le trait ne
+  change pas.
+- **La couleur** est le token `--ua-notation-erreur`, dont la valeur
+  par défaut est `--ua-erreur` (`#B42318`, lisible AA sur les blocs et
+  la surface) : un hôte qui règle `--ua-erreur` pour son thème sombre
+  règle aussi ce rouge. Comme les autres tokens de la notation, il est
+  lu à la création de l'éditeur.
+- **Avec une culture affichée**, un objet en erreur non traduit garde
+  l'italique et le cercle « non traduit », dessinés en rouge eux aussi.
+- **C'est un état d'affichage de l'hôte**, jamais enregistré : `save()`
+  n'en garde aucune trace, aucun événement n'est émis (ni `changed`, ni
+  autre), l'historique d'annulation n'est pas touché. Changer la liste
+  redessine sur place, sans rechargement. La liste se pose avant ou
+  après `loadModel`, et reste d'un chargement à l'autre ; elle est
+  permise en lecture seule. L'élément la garde quand l'éditeur est
+  reconstruit (changement de `read-only`, par exemple) et même avant
+  d'être attaché au document.
+- **Une clé inconnue du modèle est ignorée**, sans erreur (un objet qui
+  n'est pas dans la vue affichée n'a simplement rien à dessiner). Une
+  liste qui n'est pas un tableau de textes lève une `TypeError`.
+- **Exports** : SVG et PNG montrent le rouge, comme à l'écran. Les
+  exports textuels (Mermaid, PlantUML) et l'échange Open Group ne le
+  portent pas : ce sont des données, sans couleur.
+- **Façade** : les mêmes méthodes sur `UrbanArchimateEditor`, plus
+  l'option `objectsInError` à la création.
 
 ## Éléments génériques (maquette)
 
@@ -1082,6 +1125,7 @@ texte / fond sous le seuil WCAG AA.
 | `--ua-notation-relation` | relations, leurs pointes, jonctions | `--muted` |
 | `--ua-notation-texte` | libellés du diagramme | `--text` |
 | `--ua-notation-fond` | marques creuses (pointes ouvertes, losange vide, jonction Ou) | `--panel` |
+| `--ua-notation-erreur` | nom d'un objet signalé en erreur (voir « Objets en erreur ») ; défaut : `--ua-erreur` | `--danger-fg` |
 
 Raccord à poser dans Ossie Studio (`frontend/src/styles.css`), pour
 qu'un changement de la palette d'Ossie se propage au composant :

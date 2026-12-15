@@ -80,6 +80,11 @@ de ces objets. Il ne touche jamais au disque : c'est l'hôte qui lit et
   libellé traduit remplace l'étiquette par défaut (le nom). Dans les
   exports textuels, le nom d'un élément ou d'une relation est remplacé
   par son libellé dans la culture affichée quand il en a un.
+- **Objets en erreur** : l'hôte signale des objets par leur clé
+  (`setObjectsInError`) ; leur nom est dessiné en rouge — le texte
+  seulement, dans les exports d'image aussi —, jamais enregistré et
+  sans événement. Voir le
+  [contrat](./docs/contrat.md#objets-en-erreur).
 - Lecture seule, thème par variables CSS (`--ua-*`).
 
 ## Installation et utilisation
@@ -89,7 +94,7 @@ embarque le JS construit, les types TypeScript du contrat, le JSON
 Schema du modèle hydraté et les notices de licence.
 
 ```bash
-pip install urban-archimate==0.14.0
+pip install urban-archimate==0.15.0
 ```
 
 ```python
