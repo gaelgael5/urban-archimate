@@ -154,6 +154,7 @@ The custom element carries the same contract as the
 | `read-only` | `readOnly` | read-only: no change possible, no change event |
 | `no-properties` | `noProperties` | hides the built-in property grid (the host plugs in its own) |
 | `toolbox-accordeon` | `toolboxAccordeon` | accordion toolbox (see below) |
+| `no-untranslated-mark` | `noUntranslatedMark` | draws without the "not translated" mark (see "Cultures of a model") |
 
 | Method | Role |
 |---|---|
@@ -498,8 +499,17 @@ Without a label in the displayed culture, the original label is drawn
 in italics with a small round mark ("Non traduit" on hover), in the
 notation text color (`--ua-notation-texte`): it follows the theme.
 Changing the displayed culture redraws in place: no reload, the
-geometry does not move, the undo history is kept. The facade accepts
-the `untranslatedMark: false` option to draw without the mark.
+geometry does not move, the undo history is kept.
+
+The mark is for the translator, not for the reader. The
+**`no-untranslated-mark`** attribute (`noUntranslatedMark` property)
+removes it: the original name is drawn without italics or ring. It
+can be set before or after `loadModel`; setting or removing it
+redraws in place, without reload or event (the changes made since the
+load stay). It is independent of `read-only`. The facade does the same
+with `setUntranslatedMark(false)` (read by `getUntranslatedMark()`) or
+the `untranslatedMark: false` option. The exports never show the
+mark.
 
 **Search.** `search` finds an object by its original label as well as
 by its label in the displayed culture; the returned `libelle` (and

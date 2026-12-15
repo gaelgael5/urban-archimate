@@ -42,7 +42,7 @@ import type {
 export class UrbanArchimateElement extends HTMLElement {
 
   static get observedAttributes(): string[] {
-    return [ 'read-only', 'no-properties', 'toolbox-accordeon' ];
+    return [ 'read-only', 'no-properties', 'toolbox-accordeon', 'no-untranslated-mark' ];
   }
 
   private _editor: UrbanArchimateEditor | null = null;
@@ -88,6 +88,13 @@ export class UrbanArchimateElement extends HTMLElement {
   }
 
   attributeChangedCallback(name: string): void {
+    if (name === 'no-untranslated-mark') {
+      // a drawing choice only: redrawn in place, the model and the
+      // live changes since the load stay (no rebuild, no event)
+      this._editor?.setUntranslatedMark(!this.noUntranslatedMark);
+      return;
+    }
+
     if ((name === 'read-only' || name === 'no-properties' ||
         name === 'toolbox-accordeon') &&
         this.shadowRoot && this._editor) {
@@ -145,6 +152,26 @@ export class UrbanArchimateElement extends HTMLElement {
       this.setAttribute('toolbox-accordeon', '');
     } else {
       this.removeAttribute('toolbox-accordeon');
+    }
+  }
+
+  /**
+   * `no-untranslated-mark`: while a culture is displayed, the names
+   * without a label in it are drawn in their original text without
+   * the « non traduit » mark (no italics, no ring) — for a diagram
+   * shown to readers rather than to the translator. Set before or
+   * after `loadModel`: redrawn in place, without reload or event.
+   * Independent of `read-only`.
+   */
+  get noUntranslatedMark(): boolean {
+    return this.hasAttribute('no-untranslated-mark');
+  }
+
+  set noUntranslatedMark(value: boolean) {
+    if (value) {
+      this.setAttribute('no-untranslated-mark', '');
+    } else {
+      this.removeAttribute('no-untranslated-mark');
     }
   }
 
@@ -467,7 +494,8 @@ export class UrbanArchimateElement extends HTMLElement {
       delegates: this._delegates,
       readOnly: this.readOnly,
       propertyPanel: !this.noProperties,
-      toolboxAccordeon: this.toolboxAccordeon
+      toolboxAccordeon: this.toolboxAccordeon,
+      untranslatedMark: !this.noUntranslatedMark
     });
 
     this._editor.on('changed', (detail) => this._dispatch('changed', detail));

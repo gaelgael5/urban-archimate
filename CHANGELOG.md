@@ -3,6 +3,17 @@
 Versionnage sémantique. Le paquet est publié sur PyPI
 (`pip install urban-archimate==x.y.z`) à chaque étiquette `vx.y.z`.
 
+## 0.14.0 — 15 décembre 2026
+
+- **Attribut `no-untranslated-mark`** (propriété `noUntranslatedMark`)
+  de `<urban-archimate>` : la marque « non traduit » sert à la personne
+  qui traduit ; pour un diagramme montré à des lecteurs, l'attribut la
+  retire (le nom d'origine, sans italique ni cercle). On le pose avant
+  ou après `loadModel` ; le poser ou le retirer redessine sur place,
+  sans rechargement ni événement. Indépendant de `read-only`. Côté
+  façade : `setUntranslatedMark` / `getUntranslatedMark`. **Sans
+  l'attribut, rien ne change** ; les exports restent sans marque.
+
 ## 0.13.0 — 15 décembre 2026
 
 - **Cultures d'un modèle** : les éléments et les relations peuvent

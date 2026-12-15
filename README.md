@@ -62,8 +62,9 @@ files.
   in the model only — the name of the objects does not change. The
   drawing, the search and the exports follow the displayed culture; an
   object without a label in that culture keeps its original name, in
-  italics with a small "not translated" mark (absent from the exports).
-  The host does the input in its grid (`setCultures`,
+  italics with a small "not translated" mark (absent from the exports,
+  and removed by the `no-untranslated-mark` attribute for a diagram
+  shown to readers). The host does the input in its grid (`setCultures`,
   `setDisplayedCulture`, `setLabel`, `getLabels`, `countLabels`,
   `culture-change` event). See the
   [contract](./docs/contract.md#cultures-of-a-model).
@@ -84,7 +85,7 @@ ships the built JS, the TypeScript types of the contract, the JSON
 Schema of the hydrated model and the license notices.
 
 ```bash
-pip install urban-archimate==0.13.0
+pip install urban-archimate==0.14.0
 ```
 
 ```python
