@@ -317,3 +317,161 @@ describe('« + » confié à l\'hôte : le délégué addView', () => {
     expect(views()).toEqual([ 'VUE-COOPERATION', 'VUE-B' ]);
   });
 });
+
+describe('onglets : renommer par un vrai double-clic à la souris (bug c835b3d3)', () => {
+
+  let container, editor, events, toolboxDelegate;
+
+  async function create({ readOnly = false } = {}) {
+    container = createContainer();
+    toolboxDelegate = vi.fn(async () => []);
+    editor = new UrbanArchimateEditor({
+      container, readOnly, delegates: { toolbox: toolboxDelegate }
+    });
+    await editor.load(modelWithTwoViews());
+
+    events = [];
+    editor.on('vue.changed', (detail) => events.push(detail));
+    toolboxDelegate.mockClear();
+  }
+
+  afterEach(() => {
+    editor.destroy();
+    container.remove();
+  });
+
+  const label = (vueId) => container
+    .querySelector(`.ua-vue-onglet[data-vue-id="${ vueId }"] .ua-vue-nom`);
+  const field = () => container.querySelector('input.ua-vue-renommer');
+  const settle = () => new Promise((resolve) => setTimeout(resolve, 80));
+  const names = () => editor.save().modele.vues.map((vue) => vue.nom);
+
+  // the gestures are real mouse input (Playwright), not dispatched
+  // events: a dispatched `dblclick` is what let the defect through
+
+  it('onglet actif : le champ s\'ouvre avec le nom ; Entrée renomme, Échap annule (critère 1)', async () => {
+    await create();
+
+    await userEvent.dblClick(label('VUE-COOPERATION'));
+    await settle();
+
+    expect(field()).not.toBeNull();
+    expect(field().value).toBe('Coopération applicative');
+    expect(document.activeElement).toBe(field());
+
+    await userEvent.fill(field(), 'Coopération');
+    await userEvent.keyboard('{Enter}');
+
+    expect(field()).toBeNull();
+    expect(names()).toEqual([ 'Coopération', 'Vue B' ]);
+    expect(label('VUE-COOPERATION').textContent).toBe('Coopération');
+
+    // Échap : rien ne change
+    await userEvent.dblClick(label('VUE-COOPERATION'));
+    await settle();
+    await userEvent.fill(field(), 'Autre nom');
+    await userEvent.keyboard('{Escape}');
+
+    expect(field()).toBeNull();
+    expect(names()).toEqual([ 'Coopération', 'Vue B' ]);
+    expect(label('VUE-COOPERATION').textContent).toBe('Coopération');
+    expect(events).toEqual([]);
+  });
+
+  it('onglet inactif : la vue s\'affiche et le champ s\'ouvre sur elle (critère 2)', async () => {
+    await create();
+
+    await userEvent.dblClick(label('VUE-B'));
+    await settle();
+
+    expect(editor.currentVue.id).toBe('VUE-B');
+    expect(events).toEqual([ { vueId: 'VUE-B' } ]);
+    expect(container.querySelector('.ua-vue-active').dataset.vueId).toBe('VUE-B');
+
+    // le champ est sur l'onglet de la vue B, toujours ouvert une fois
+    // la vue affichée
+    expect(field()?.closest('.ua-vue-onglet').dataset.vueId).toBe('VUE-B');
+    expect(field().value).toBe('Vue B');
+
+    await userEvent.fill(field(), 'Vue organisation');
+    await userEvent.keyboard('{Enter}');
+
+    expect(names()).toEqual([ 'Coopération applicative', 'Vue organisation' ]);
+  });
+
+  it('un simple clic sur l\'onglet actif ne redessine rien et ne bouge pas la vue (critère 3)', async () => {
+    await create();
+
+    const canvas = editor.getDiagram().get('canvas');
+    canvas.zoom(0.7);
+    canvas.scroll({ dx: 35, dy: -20 });
+
+    const viewbox = JSON.stringify(canvas.viewbox());
+    const before = label('VUE-COOPERATION');
+
+    await userEvent.click(before);
+    await settle();
+
+    expect(label('VUE-COOPERATION')).toBe(before);
+    expect(JSON.stringify(canvas.viewbox())).toBe(viewbox);
+    expect(events).toEqual([]);
+    expect(toolboxDelegate).not.toHaveBeenCalled();
+    expect(field()).toBeNull();
+  });
+
+  it('un simple clic sur un onglet inactif change de vue, sans champ (critère 4)', async () => {
+    await create();
+
+    await userEvent.click(label('VUE-B'));
+    await settle();
+
+    expect(editor.currentVue.id).toBe('VUE-B');
+    expect(events).toEqual([ { vueId: 'VUE-B' } ]);
+    expect(container.querySelector('.ua-vue-active').dataset.vueId).toBe('VUE-B');
+    expect(field()).toBeNull();
+
+    // et retour
+    await userEvent.click(label('VUE-COOPERATION'));
+    await settle();
+    expect(editor.currentVue.id).toBe('VUE-COOPERATION');
+  });
+
+  it('quitter le champ (clic ailleurs) garde le nouveau nom', async () => {
+    await create();
+
+    await userEvent.dblClick(label('VUE-B'));
+    await settle();
+    await userEvent.fill(field(), 'Vue B bis');
+    await userEvent.click(container.querySelector('.ua-canvas'));
+
+    expect(field()).toBeNull();
+    expect(names()).toEqual([ 'Coopération applicative', 'Vue B bis' ]);
+  });
+
+  it('champ ouvert, clic sur un autre onglet : le champ se ferme et la vue change', async () => {
+    await create();
+
+    await userEvent.dblClick(label('VUE-B'));
+    await settle();
+    expect(field()).not.toBeNull();
+
+    await userEvent.click(label('VUE-COOPERATION'));
+    await settle();
+
+    expect(field()).toBeNull();
+    expect(editor.currentVue.id).toBe('VUE-COOPERATION');
+    expect(label('VUE-B').textContent).toBe('Vue B');
+    expect(names()).toEqual([ 'Coopération applicative', 'Vue B' ]);
+  });
+
+  it('lecture seule : pas de champ de renommage, le changement de vue reste', async () => {
+    await create({ readOnly: true });
+
+    await userEvent.dblClick(label('VUE-B'));
+    await settle();
+
+    expect(field()).toBeNull();
+    expect(editor.currentVue.id).toBe('VUE-B');
+    expect(names()).toEqual([ 'Coopération applicative', 'Vue B' ]);
+  });
+});

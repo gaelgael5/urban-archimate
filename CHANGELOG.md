@@ -3,6 +3,18 @@
 Versionnage sémantique. Le paquet est publié sur PyPI
 (`pip install urban-archimate==x.y.z`) à chaque étiquette `vx.y.z`.
 
+## 0.15.1 — 15 décembre 2026
+
+- **Correctif : renommer une vue par double-clic sur son onglet.** Un
+  vrai double-clic à la souris n'ouvrait jamais le champ : le premier
+  clic redessinait toute la barre d'onglets, et le second tombait sur
+  un nouvel élément. La barre n'est plus reconstruite quand seule la
+  vue affichée change. Un double-clic sur l'onglet actif ouvre le
+  champ (Entrée renomme, Échap annule) ; sur un autre onglet, il
+  affiche la vue et ouvre le champ sur elle. Un simple clic sur
+  l'onglet actif ne fait plus rien (le zoom et la position restent).
+  En lecture seule, le double-clic n'ouvre pas de champ.
+
 ## 0.15.0 — 15 décembre 2026
 
 - **Objets en erreur** : l'hôte signale des éléments ou des relations
