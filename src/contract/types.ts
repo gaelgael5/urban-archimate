@@ -893,6 +893,27 @@ export interface SearchCandidate extends ObjectMatch {
   objet: CartographyObject;
 }
 
+// ---------------------------------------------------------------------------
+// Style of the relationships imposed by the host
+// ---------------------------------------------------------------------------
+
+/**
+ * The line of a relationship type of the host (`setRelationStyles`):
+ * each field replaces the notation's, a missing field keeps it. The
+ * arrowheads take the color, never another shape.
+ */
+export interface RelationStyle {
+
+  /** Pattern of the line. */
+  motif?: 'plein' | 'tirets' | 'pointilles';
+
+  /** CSS color of the line and its arrowheads, e.g. '#c0392b'. */
+  couleur?: string;
+
+  /** Width of the line, in px, from 1 to 6. */
+  epaisseur?: number;
+}
+
 /** Event names used by the component. */
 export type EventName =
   'changed' | 'selection' | 'vue.changed' | 'import.done' | 'copy' | 'paste' |

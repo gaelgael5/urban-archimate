@@ -24,6 +24,7 @@ import type {
   ObjectKey,
   ObjectMatch,
   PasteReport,
+  RelationStyle,
   SaveResult
 } from '../contract/types.ts';
 
@@ -32,6 +33,7 @@ import {
   checkObjectsInError,
   type FitOptions
 } from '../editor/UrbanArchimateEditor.ts';
+import { checkRelationStyles, copyRelationStyles } from '../editor/relation-styles.ts';
 import { COMPONENT_STYLES } from './styles.ts';
 
 import { loadHydratedModel, vueToOpen } from '../model/load.ts';
@@ -59,6 +61,7 @@ export class UrbanArchimateElement extends HTMLElement {
   // the editor (attribute change, attach) and serve the exports of an
   // element never attached
   private _objectsInError: ObjectKey[] = [];
+  private _relationStyles: Record<string, RelationStyle> = {};
 
   constructor() {
     super();
@@ -356,6 +359,24 @@ export class UrbanArchimateElement extends HTMLElement {
     this._editor?.setObjectsInError(this._objectsInError);
   }
 
+  /** The line style by relationship type of the host, as kept. */
+  getRelationStyles(): Record<string, RelationStyle> {
+    return copyRelationStyles(this._relationStyles);
+  }
+
+  /**
+   * Imposes the line of the relationships by type of the host:
+   * pattern (`plein`, `tirets`, `pointilles`), color, width (1 to 6
+   * px). Replaces every style; `{}` goes back to the notation. A wrong
+   * field is dropped with a warning in the console. Redrawn in place,
+   * in the image exports too; never saved, no event, allowed in
+   * read-only mode and before the element is attached.
+   */
+  setRelationStyles(styles: Record<string, RelationStyle>): void {
+    this._relationStyles = checkRelationStyles(styles);
+    this._editor?.setRelationStyles(this._relationStyles);
+  }
+
   private _attachedEditor(): UrbanArchimateEditor {
     if (!this._editor) {
       throw new Error('composant non attaché au document');
@@ -495,7 +516,7 @@ export class UrbanArchimateElement extends HTMLElement {
     }
 
     return UrbanArchimateEditor.exportModel(
-      this._lastInput, request, this, this._objectsInError);
+      this._lastInput, request, this, this._objectsInError, this._relationStyles);
   }
 
   async setCurrentVue(vueId: string): Promise<void> {
@@ -523,7 +544,8 @@ export class UrbanArchimateElement extends HTMLElement {
       propertyPanel: !this.noProperties,
       toolboxAccordeon: this.toolboxAccordeon,
       untranslatedMark: !this.noUntranslatedMark,
-      objectsInError: this._objectsInError
+      objectsInError: this._objectsInError,
+      relationStyles: this._relationStyles
     });
 
     this._editor.on('changed', (detail) => this._dispatch('changed', detail));

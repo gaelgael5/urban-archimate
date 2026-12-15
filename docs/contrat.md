@@ -176,6 +176,7 @@ L'élément personnalisé porte le même contrat que la façade
 | `associateLink(connectionId)` | « Associer à une relation » sur un lien dessiné seulement (voir « Éléments génériques ») |
 | `getCultures()`, `setCultures(cultures)`, `getDisplayedCulture()`, `setDisplayedCulture(culture)`, `setLabel(culture, cle, texte)`, `getLabels(cle)`, `countLabels(culture)` | les cultures du modèle et les libellés par culture (voir « Cultures d'un modèle ») |
 | `setObjectsInError(cles)`, `getObjectsInError()` | les objets que l'hôte signale en erreur, dont le nom est dessiné en rouge (voir « Objets en erreur ») |
+| `setRelationStyles(styles)`, `getRelationStyles()` | le trait des relations imposé par l'hôte, par type de relation : motif, couleur, épaisseur (voir « Style des relations ») |
 | `editor` (propriété) | la façade `UrbanArchimateEditor` sous-jacente |
 
 **Cadrer : `fit(options?)`.** Centre le dessin de la vue affichée sur
@@ -590,7 +591,8 @@ diagramme.setObjectsInError([]);                       // plus rien en erreur
   pas. Pour une relation, l'étiquette de son nom : avec `x-etiquettes`,
   **chaque étiquette dont la valeur est le nom** (`$.nom`), les autres
   gardent leur couleur ; sans, l'étiquette par défaut. Le trait ne
-  change pas.
+  change pas : il garde celui de la notation, ou le style imposé par
+  l'hôte (voir « Style des relations »).
 - **La couleur** est le token `--ua-notation-erreur`, dont la valeur
   par défaut est `--ua-erreur` (`#B42318`, lisible AA sur les blocs et
   la surface) : un hôte qui règle `--ua-erreur` pour son thème sombre
@@ -614,6 +616,64 @@ diagramme.setObjectsInError([]);                       // plus rien en erreur
   portent pas : ce sont des données, sans couleur.
 - **Façade** : les mêmes méthodes sur `UrbanArchimateEditor`, plus
   l'option `objectsInError` à la création.
+
+## Style des relations
+
+L'hôte peut imposer le **trait des relations par type de relation** :
+le motif, la couleur et l'épaisseur. Par exemple, dessiner ses flux
+en trait plein, ou distinguer deux types qui ont le même type
+ArchiMate.
+
+```js
+diagramme.setRelationStyles({
+  flux: { motif: 'plein' },
+  service: { couleur: '#2060c0', epaisseur: 3 }
+});                                   // remplace tous les styles
+diagramme.getRelationStyles();        // une copie de ce qui est gardé
+diagramme.setRelationStyles({});      // retour à la notation
+```
+
+```ts
+interface RelationStyle {
+  motif?: 'plein' | 'tirets' | 'pointilles';
+  couleur?: string;     // toute couleur CSS
+  epaisseur?: number;   // en px, de 1 à 6
+}
+```
+
+- **La clé est le type de l'hôte** : le champ `type` de l'objet
+  relation (`documents[].data.type`), pas son type ArchiMate. Un lien
+  dessiné seulement (`generique.type`) suit la même règle.
+- **Un champ absent garde la valeur de la notation.** `{ flux: {
+  couleur: 'red' } }` garde les tirets d'un flux et son épaisseur.
+- **Les motifs** : `plein` (sans tirets), `tirets` (6 puis 3),
+  `pointilles` (2 puis 2). Les longueurs sont multipliées par
+  l'épaisseur, pour qu'un trait épais garde des tirets lisibles.
+- **La pointe prend la couleur, jamais une autre forme** : elle garde
+  la forme et la taille de la notation, même sur un trait épais.
+- **Une relation sélectionnée ou survolée** garde son style ; son trait
+  est épaissi de 2 px (1 px au survol) par rapport à l'épaisseur
+  imposée. **Une relation en erreur** garde aussi son style : le rouge
+  de l'erreur s'applique à son nom, pas au trait.
+- **Une valeur invalide est ignorée champ par champ**, avec un
+  avertissement dans la console et sans exception : un motif inconnu,
+  une épaisseur hors de 1 à 6 ou qui n'est pas un nombre, une couleur
+  vide ou illisible. Les autres champs du même style s'appliquent. Un
+  style sans aucun champ valide est retiré. Seul un argument qui n'est
+  pas un objet (`null`, un tableau) lève une `TypeError`.
+- **C'est un état d'affichage de l'hôte**, jamais enregistré : ni
+  `save()` ni le fichier graphique n'en gardent trace, aucun événement
+  n'est émis, l'historique d'annulation n'est pas touché. Changer les
+  styles redessine sur place, sans rechargement. Les styles se posent
+  avant ou après `loadModel`, et restent d'un chargement à l'autre ;
+  ils sont permis en lecture seule. L'élément les garde quand
+  l'éditeur est reconstruit et même avant d'être attaché au document.
+- **Exports** : SVG et PNG dessinent le style, comme à l'écran. Les
+  exports textuels (Mermaid, PlantUML) et l'échange Open Group ne le
+  portent pas.
+- **Façade** : les mêmes méthodes sur `UrbanArchimateEditor`, plus
+  l'option `relationStyles` à la création. Le type `RelationStyle`
+  est exporté avec les types publics.
 
 ## Éléments génériques (maquette)
 

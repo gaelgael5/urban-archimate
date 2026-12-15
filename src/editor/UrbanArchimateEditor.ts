@@ -85,6 +85,8 @@ import type {
 } from '../contract/types.ts';
 
 import { OBJECT_KEY_PATTERN } from '../contract/types.ts';
+import type { RelationStyle } from '../contract/types.ts';
+import { checkRelationStyles, copyRelationStyles } from './relation-styles.ts';
 
 import { loadHydratedModel, vueToOpen } from '../model/load.ts';
 import { applyRules } from '../rules/engine.ts';
@@ -210,6 +212,13 @@ export interface EditorOptions {
    * render twin of the exports gets those of the real editor.
    */
   objectsInError?: ObjectKey[];
+
+  /**
+   * The style of the relationships at creation (see
+   * `setRelationStyles`): the render twin of the exports gets those of
+   * the real editor.
+   */
+  relationStyles?: Record<string, RelationStyle>;
 }
 
 /** Options of `fit()`: margin and zoom bounds of the framing. */
@@ -287,6 +296,9 @@ export class UrbanArchimateEditor {
   /** The objects the host reports in error (display state, never saved). */
   private _objectsInError = new Set<ObjectKey>();
 
+  /** Line style by relationship type of the host (display, never saved). */
+  private _relationStyles: Record<string, RelationStyle> = {};
+
   /**
    * The model being drawn, for the cultures: set before an import, so
    * that the shapes it adds are named in the displayed culture.
@@ -297,6 +309,7 @@ export class UrbanArchimateEditor {
     this._readOnly = !!options.readOnly;
     this._untranslatedMark = options.untranslatedMark !== false;
     this._objectsInError = new Set(options.objectsInError || []);
+    this._relationStyles = checkRelationStyles(options.relationStyles || {});
     this._delegates = options.delegates || {};
 
     // layout: [ toolbox | canvas ] inside the host container
@@ -531,19 +544,26 @@ export class UrbanArchimateEditor {
     // from the --ua-notation-* tokens, they become the default style of the
     // drawn elements (the specification does not standardize colors)
     const archimateNotation = notationTokens(this._canvasHost);
+    // the style of the relationships imposed by the host: asked by the
+    // renderer at every drawing of a line
+    const archimateRelationStyle = {
+      styleOf: (connection: any) => this._relationStyleOf(connection)
+    };
 
     this._viewer = this._readOnly
       ? new (NavigatedViewer as any)({
         container: this._canvasHost,
         additionalModules: [ ImportCropModule, LabelHighlightModule, LassoToolModule ],
         textRenderer,
-        archimateNotation
+        archimateNotation,
+        archimateRelationStyle
       })
       : new (Modeler as any)({
         container: this._canvasHost,
         modules: editingModules,
         textRenderer,
-        archimateNotation
+        archimateNotation,
+        archimateRelationStyle
       });
 
     this._buildZoomBar();
@@ -1212,6 +1232,12 @@ export class UrbanArchimateEditor {
   private _addLabelsTo(connection: any): void {
     if (!connection) {
       return;
+    }
+
+    // the type of the host is known only now (its key is set after
+    // modeling.connect): the line takes the style of that type
+    if (this._relationStyleOf(connection)) {
+      this._redrawRelation(connection);
     }
 
     const { labels, marges } = this._labelsForConnection(connection);
@@ -2469,6 +2495,88 @@ export class UrbanArchimateEditor {
     }
   }
 
+  // ---------------------------------------------------------------------------
+  // Style of the relationships (ticket 6c568034)
+  // ---------------------------------------------------------------------------
+
+  /** The line style by relationship type of the host, as kept. */
+  getRelationStyles(): Record<string, RelationStyle> {
+    return copyRelationStyles(this._relationStyles);
+  }
+
+  /**
+   * Imposes the line of the relationships by type OF THE HOST (the
+   * `type` of the relationship object, or of a link drawn only):
+   * pattern, color, width. Replaces every style; `{}` goes back to the
+   * notation. A missing field keeps the notation's; the arrowheads take
+   * the color, never another shape. A wrong field is dropped with a
+   * warning in the console (see `checkRelationStyles`). Redrawn in
+   * place, in the image exports too; never saved, no event, allowed in
+   * read-only mode, kept across loads.
+   */
+  setRelationStyles(styles: Record<string, RelationStyle>): void {
+    this._relationStyles = checkRelationStyles(styles);
+
+    if (this._hydrated) {
+      this._redrawRelations();
+    }
+  }
+
+  /**
+   * The style the host imposes on a drawn relationship, by its type of
+   * the host: the type of its object, or of a link drawn only. Null
+   * without one (the notation).
+   */
+  private _relationStyleOf(connection: any): RelationStyle | null {
+    const businessObject = connection?.businessObject;
+
+    if (!businessObject || !Object.keys(this._relationStyles).length) {
+      return null;
+    }
+
+    const type = businessObject.hostGeneric
+      ? businessObject.hostGeneric.type
+      : this._drawnTypeOf(businessObject.hostKey);
+
+    return (type && this._relationStyles[ type ]) || null;
+  }
+
+  /**
+   * The type of the host of an object, read in the model being drawn:
+   * during an import, the loaded model is not in place yet (and the
+   * previous one would answer for a reload).
+   */
+  private _drawnTypeOf(cle: ObjectKey | undefined): string | undefined {
+    if (!cle) {
+      return undefined;
+    }
+
+    const loaded = (this._drawing?.documents || [])
+      .find((doc) => doc.data && doc.data.cle === cle);
+
+    return (loaded?.data || this._newRelationships.find((relation) => relation.cle === cle))
+      ?.type;
+  }
+
+  /** Redraws the lines of the displayed view (their style changed). */
+  private _redrawRelations(): void {
+    const registry = this._viewer.get('elementRegistry');
+
+    for (const element of registry.getAll()) {
+      if (element.waypoints) {
+        this._redrawRelation(element);
+      }
+    }
+  }
+
+  private _redrawRelation(connection: any): void {
+    const gfx = this._viewer.get('elementRegistry').getGraphics(connection);
+
+    if (gfx) {
+      this._viewer.get('graphicsFactory').update('connection', connection, gfx);
+    }
+  }
+
   /**
    * Returns what the host writes: the model without `data`, the
    * graphics file, and the new relationships drawn on the diagram.
@@ -3711,7 +3819,10 @@ export class UrbanArchimateEditor {
 
       // an export shows the state of the drawing: the objects in error
       // too (never the « non traduit » mark)
-      createEditor: (container) => renderTwinEditor(container, this.getObjectsInError()),
+      createEditor: (container) => renderTwinEditor(container, {
+        objectsInError: this.getObjectsInError(),
+        relationStyles: this._relationStyles
+      }),
       exchange: () => this.exportExchange()
     }, request);
   }
@@ -3720,13 +3831,15 @@ export class UrbanArchimateEditor {
    * Export of a hydrated model without any editor (an element loaded
    * but never attached to the page). `tokenSource` gives the theme
    * tokens when it is in a document; `objectsInError` the objects the
-   * host reports in error (see `setObjectsInError`).
+   * host reports in error (see `setObjectsInError`), `relationStyles`
+   * the style of the relationships (see `setRelationStyles`).
    */
   static exportModel(
       input: string | HydratedModel | null,
       request: ExportRequest,
       tokenSource: Element | null = null,
-      objectsInError: ObjectKey[] = []
+      objectsInError: ObjectKey[] = [],
+      relationStyles: Record<string, RelationStyle> = {}
   ): Promise<ExportResult> {
     let model: HydratedModel | null = null;
 
@@ -3740,7 +3853,7 @@ export class UrbanArchimateEditor {
       model,
       currentVueId: null,
       tokenSource,
-      createEditor: (container) => renderTwinEditor(container, objectsInError),
+      createEditor: (container) => renderTwinEditor(container, { objectsInError, relationStyles }),
       exchange: () => exportExchange(model!)
     }, request);
   }
@@ -3932,13 +4045,18 @@ export function checkObjectsInError(cles: unknown): ObjectKey[] {
   return [ ...cles ];
 }
 
+/**
+ * The render twin of an export: read-only, without the « non traduit »
+ * mark, with the display state of the host (objects in error, style of
+ * the relationships).
+ */
 function renderTwinEditor(
     container: HTMLElement,
-    objectsInError: ObjectKey[] = []
+    display: Pick<EditorOptions, 'objectsInError' | 'relationStyles'> = {}
 ): UrbanArchimateEditor {
   return new UrbanArchimateEditor({
     container, readOnly: true, propertyPanel: false, untranslatedMark: false,
-    objectsInError
+    ...display
   });
 }
 
