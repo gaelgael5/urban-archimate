@@ -292,11 +292,12 @@
           "additionalProperties": { "$ref": "#/$defs/geometrieConnexion" }
         },
         "legende": {
-          "description": "Cartouche « Légende » de la vue, affiché à cette place (coin haut gauche). Absent : pas de cartouche dans la vue.",
+          "description": "Cartouche « Légende » de la vue, à cette place (coin haut gauche). Avec masquee: true, il est caché et garde sa place pour le prochain affichage. Absent : la vue n'a jamais montré le cartouche.",
           "type": "object",
           "properties": {
             "x": { "type": "number" },
-            "y": { "type": "number" }
+            "y": { "type": "number" },
+            "masquee": { "const": true }
           },
           "required": [ "x", "y" ],
           "additionalProperties": false

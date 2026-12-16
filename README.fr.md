@@ -100,8 +100,8 @@ de ces objets. Il ne touche jamais au disque : c'est l'hôte qui lit et
   éléments (`setElementLegend`, par clé ou `{ viewElementId }` pour un
   élément générique), dans toutes les vues. Les éléments marqués
   portent des pastilles de couleur avec une infobulle ; chaque vue peut
-  montrer un cartouche « Légende » déplaçable (`setLegendShown`,
-  événement `legend-change`). Les libellés des items sont donnés par
+  montrer un cartouche « Légende » déplaçable, qui garde sa place
+  caché puis remontré (`setLegendShown`, événement `legend-change`). Les libellés des items sont donnés par
   l'hôte et **ne sont pas traduits**. Voir le
   [contrat](./docs/contrat.md#légende-du-modèle).
 - Lecture seule, thème par variables CSS (`--ua-*`).
@@ -113,7 +113,7 @@ embarque le JS construit, les types TypeScript du contrat, le JSON
 Schema du modèle hydraté et les notices de licence.
 
 ```bash
-pip install urban-archimate==0.17.0
+pip install urban-archimate==0.17.1
 ```
 
 ```python

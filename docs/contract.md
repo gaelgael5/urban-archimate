@@ -767,8 +767,11 @@ vues:
       - { id: N7, generique: { type: application, archimate: ApplicationComponent, nom: Futur outil, legende: [ acme ] } }
 ```
 
-and in the graphics, the place of the box of each view that shows it
-(top-left corner): `vues.<view>.legende: { x, y }`.
+and in the graphics, the place of the box of each view that has shown
+it (top-left corner): `vues.<view>.legende: { x, y }`, plus
+`masquee: true` (hidden) when it is hidden (the place is kept for the
+next display; `masquee` only takes `true`). A view that never showed
+the box has no `legende` key.
 
 - **The mark is in the model**, never in the `data` of the object. An
   element is designated by its key; a generic element (without key) by
@@ -788,12 +791,13 @@ and in the graphics, the place of the box of each view that shows it
   light color stays visible) and a tooltip with the label of its item;
   the one of "+n" lists the hidden items.
 - **Box**: it lists the items (dot and label), under the title
-  "Légende". Each view shows it or not, at its own place. When shown,
-  it is placed to the right of the drawing, at the top (in an empty
-  view: at the top left of the visible area), and the view scrolls so
-  that it is visible. In edit mode, it moves with the mouse. When
-  hidden, its place is no longer saved. **A legend without items draws
-  no box**, even in a view that shows it.
+  "Légende". Each view shows it or not, at its own place. Shown for the
+  first time, it is placed to the right of the drawing, at the top (in
+  an empty view: at the top left of the visible area). In edit mode, it
+  moves with the mouse. **Hidden then shown again, it comes back to its
+  place**: hiding keeps the place (`masquee: true`), save and reload
+  included. The view scrolls so that it is visible. **A legend without
+  items draws no box**, even in a view that shows it.
 - **Not ArchiMate elements**: dots and box are neither selectable, nor
   taken by the lasso or "Select all", nor copied, nor counted in the
   exports, and the box has no property grid. A click on the box does
@@ -835,7 +839,8 @@ and in the graphics, the place of the box of each view that shows it
   Without a model, `getLegend` returns `[]` and `isLegendShown`
   returns `false`.
 - **Facade**: the same methods on `UrbanArchimateEditor`. The types
-  `LegendItem`, `ModelLegend`, `LegendTarget`, `LegendChangeEvent` and
+  `LegendItem`, `ModelLegend`, `LegendPlace`, `LegendTarget`,
+  `LegendChangeEvent` and
   `NoteColor` are exported with the public types.
 
 ## Generic elements (mock-up)

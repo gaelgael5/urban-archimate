@@ -7,6 +7,8 @@ import type {
   ViewGraphics
 } from '../contract/types.ts';
 
+import { legendPlace } from '../model/legend.ts';
+
 import type { ConnectionEnds, ConnectionSides } from './connection-ends.ts';
 
 /**
@@ -164,9 +166,9 @@ export function saveGraphics(
       vueGraphics.connexions = connexions;
     }
 
-    // the legend box shown in the view, at its place (ticket 2095cf26)
+    // the legend box of the view, at its place, shown or hidden
     if (view.uaLegendBox) {
-      vueGraphics.legende = { x: view.uaLegendBox.x, y: view.uaLegendBox.y };
+      vueGraphics.legende = legendPlace(view.uaLegendBox);
     }
 
     vues[ vueId ] = vueGraphics;

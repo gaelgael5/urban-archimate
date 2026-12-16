@@ -780,8 +780,11 @@ vues:
       - { id: N7, generique: { type: application, archimate: ApplicationComponent, nom: Futur outil, legende: [ acme ] } }
 ```
 
-et dans le graphique, la place du cartouche de chaque vue qui le
-montre (coin haut gauche) : `vues.<vue>.legende: { x, y }`.
+et dans le graphique, la place du cartouche de chaque vue qui l'a
+montré (coin haut gauche) : `vues.<vue>.legende: { x, y }`, plus
+`masquee: true` quand il est caché (la place est gardée pour le
+prochain affichage ; `masquee` ne vaut que `true`). Une vue qui n'a
+jamais montré le cartouche n'a pas de clé `legende`.
 
 - **Le marquage est dans le modèle**, jamais dans les `data` de
   l'objet. Un élément est désigné par sa clé ; un élément générique
@@ -803,11 +806,13 @@ montre (coin haut gauche) : `vues.<vue>.legende: { x, y }`.
   « +n » liste les items cachés.
 - **Cartouche** : il liste les items (pastille et libellé), sous le
   titre « Légende ». Chaque vue le montre ou non, à sa propre place.
-  Montré, il se pose à droite du dessin, en haut (dans une vue vide :
-  en haut à gauche de la zone visible), et la vue défile pour qu'il
-  soit visible. En édition, il se déplace à la souris. Caché, sa place
-  n'est plus enregistrée. **Une légende sans items ne dessine pas de
-  cartouche**, même dans une vue qui le montre.
+  Montré la première fois, il se pose à droite du dessin, en haut
+  (dans une vue vide : en haut à gauche de la zone visible). En
+  édition, il se déplace à la souris. **Caché puis remontré, il revient
+  à sa place** : le masquage garde la place (`masquee: true`),
+  enregistrement et rechargement compris. La vue défile pour qu'il soit
+  visible. **Une légende sans items ne dessine pas de cartouche**, même
+  dans une vue qui le montre.
 - **Pas des éléments ArchiMate** : pastilles et cartouche ne sont ni
   sélectionnables, ni pris par le lasso ou « Tout sélectionner », ni
   copiés, ni comptés dans les exports, et le cartouche n'a pas de
@@ -850,7 +855,8 @@ montre (coin haut gauche) : `vues.<vue>.legende: { x, y }`.
   de la vue affichée), `lecture-seule` ou `aucun-modele`. Sans modèle,
   `getLegend` rend `[]` et `isLegendShown` rend `false`.
 - **Façade** : les mêmes méthodes sur `UrbanArchimateEditor`. Les types
-  `LegendItem`, `ModelLegend`, `LegendTarget`, `LegendChangeEvent` et
+  `LegendItem`, `ModelLegend`, `LegendPlace`, `LegendTarget`,
+  `LegendChangeEvent` et
   `NoteColor` sont exportés avec les types publics.
 
 ## Éléments génériques (maquette)

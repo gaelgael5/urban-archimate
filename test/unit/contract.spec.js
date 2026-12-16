@@ -207,6 +207,19 @@ describe('contract — hydrated model validation', () => {
     expect(avec({ ancre_source: 'bas', place_source: 1.2 })
       .some((e) => e.code === 'schema')).toBe(true);
   });
+
+  it('accepte la place du cartouche de légende, montré ou masqué ; masquee ne vaut que true', () => {
+    const avec = (legende) => {
+      const modele = exampleModel();
+      modele.graphique.data.vues[ 'VUE-COOPERATION' ].legende = legende;
+      return validateHydratedModel(modele).errors;
+    };
+
+    expect(avec({ x: 600, y: 20 })).toEqual([]);
+    expect(avec({ x: 600, y: 20, masquee: true })).toEqual([]);
+    expect(avec({ x: 600, y: 20, masquee: false }).some((e) => e.code === 'schema')).toBe(true);
+    expect(avec({ masquee: true }).some((e) => e.code === 'schema')).toBe(true);
+  });
 });
 
 describe('contract — dehydration (save)', () => {

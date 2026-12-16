@@ -8,7 +8,7 @@
  * ignored when drawn and dropped at save, without any error.
  */
 
-import type { LegendItem, ModelLegend, ObjectKey } from '../contract/types.ts';
+import type { LegendItem, LegendPlace, ModelLegend, ObjectKey } from '../contract/types.ts';
 
 /** Why a legend call was refused (`LegendError.code`). */
 export type LegendErrorCode =
@@ -221,4 +221,14 @@ export function sameItems(a: readonly LegendItem[], b: readonly LegendItem[]): b
     item.id === b[ index ].id &&
     item.libelle === b[ index ].libelle &&
     item.couleur === b[ index ].couleur);
+}
+
+/**
+ * A copy of the place of a legend box, in its saved form: `x`, `y`,
+ * then `masquee: true` when hidden (any other value: shown).
+ */
+export function legendPlace(place: LegendPlace): LegendPlace {
+  return place.masquee === true
+    ? { x: place.x, y: place.y, masquee: true }
+    : { x: place.x, y: place.y };
 }

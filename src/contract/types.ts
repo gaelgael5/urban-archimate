@@ -471,16 +471,26 @@ export interface ConnectionGeometry {
   libelles?: Record<string, LabelGeometry>;
 }
 
+/** Place of the legend box of a view (`vues.<vue>.legende`). */
+export interface LegendPlace {
+  x: number;
+  y: number;
+
+  /** Hidden: the place is kept for when the box is shown again. */
+  masquee?: true;
+}
+
 /** Graphics of one view. */
 export interface ViewGraphics {
   noeuds?: Record<string, NodeGeometry>;
   connexions?: Record<string, ConnectionGeometry>;
 
   /**
-   * The legend box of the view, shown at this place (top-left corner).
-   * Absent: the legend is not shown in the view.
+   * The legend box of the view, at this place (top-left corner). With
+   * `masquee: true`, it is hidden and keeps its place for when it is
+   * shown again. Absent: the view never showed the legend box.
    */
-  legende?: { x: number, y: number };
+  legende?: LegendPlace;
 }
 
 /** The graphics file: one entry per view of the model. */

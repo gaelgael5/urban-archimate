@@ -3,6 +3,21 @@
 Versionnage sémantique. Le paquet est publié sur PyPI
 (`pip install urban-archimate==x.y.z`) à chaque étiquette `vx.y.z`.
 
+## 0.17.1 — 16 décembre 2026
+
+- **Le cartouche de légende caché garde sa place.** Caché par
+  `setLegendShown(false)`, il reste dans le graphique avec
+  `masquee: true` (`vues.<vue>.legende: { x, y, masquee: true }`) ;
+  remontré, il revient à sa place, même après enregistrement et
+  rechargement. En 0.17.0, le masquage effaçait la place, et le
+  cartouche remontré se reposait à droite du dessin. Le premier
+  affichage d'une vue le pose toujours à droite du dessin. Une vue qui
+  n'a jamais montré le cartouche n'a toujours pas de clé `legende`.
+  Masquer et remontrer restent chacun une étape d'annulation ;
+  `isLegendShown()` rend `false` pour un cartouche caché. Schéma :
+  `masquee` n'accepte que `true` ; type `LegendPlace` exporté. L'API ne
+  change pas.
+
 ## 0.17.0 — 16 décembre 2026
 
 - **Couleur de fond des notes** : `getNoteColors()` (palette fixe de
