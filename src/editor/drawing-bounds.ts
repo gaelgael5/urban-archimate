@@ -69,7 +69,34 @@ export function boundsOf(elements: any[]): Bounds | null {
   };
 }
 
-/** Bounds of the drawing of the current view; null when it is empty. */
+/** The smallest bounds holding both; null when both are null. */
+export function unionOf(a: Bounds | null, b: Bounds | null): Bounds | null {
+  if (!a || !b) {
+    return a || b;
+  }
+
+  const x = Math.min(a.x, b.x);
+  const y = Math.min(a.y, b.y);
+
+  return {
+    x,
+    y,
+    width: Math.max(a.x + a.width, b.x + b.width) - x,
+    height: Math.max(a.y + a.height, b.y + b.height) - y
+  };
+}
+
+/** Bounds of the legend box of the view, when shown (ticket 2095cf26). */
+export function legendBoundsOf(viewer: any): Bounds | null {
+  const legendBox = viewer.get('uaLegendBox', false);
+
+  return legendBox ? legendBox.getBounds() : null;
+}
+
+/**
+ * Bounds of the drawing of the current view, the legend box included;
+ * null when it is empty.
+ */
 export function drawingBounds(viewer: any): Bounds | null {
-  return boundsOf(viewElementsOf(viewer));
+  return unionOf(boundsOf(viewElementsOf(viewer)), legendBoundsOf(viewer));
 }

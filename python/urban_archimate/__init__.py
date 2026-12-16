@@ -13,7 +13,7 @@ the ``<urban-archimate>`` element.
 
 from pathlib import Path
 
-__version__ = "0.16.0"
+__version__ = "0.17.0"
 
 STATIC_DIR = Path(__file__).parent / "static"
 

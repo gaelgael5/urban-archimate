@@ -77,6 +77,11 @@ export function saveGraphics(
         };
       }
 
+      // the background color of a note, as kept on the node
+      if (typeof node.uaNoteColor === 'string') {
+        noeuds[ node.hostNodeId ].couleur = node.uaNoteColor;
+      }
+
       for (const child of node.nodes || []) {
         writeNode(child);
       }
@@ -157,6 +162,11 @@ export function saveGraphics(
 
     if (Object.keys(connexions).length) {
       vueGraphics.connexions = connexions;
+    }
+
+    // the legend box shown in the view, at its place (ticket 2095cf26)
+    if (view.uaLegendBox) {
+      vueGraphics.legende = { x: view.uaLegendBox.x, y: view.uaLegendBox.y };
     }
 
     vues[ vueId ] = vueGraphics;

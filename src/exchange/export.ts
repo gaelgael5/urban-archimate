@@ -15,6 +15,7 @@ import {
 
 import { resolveViewGeometry } from '../model/geometry.ts';
 import { exchangeNames } from '../model/cultures.ts';
+import { noteHueOf } from '../model/note-colors.ts';
 
 const NS = 'http://www.opengroup.org/xsd/archimate/3.0/';
 const NS_XSI = 'http://www.w3.org/2001/XMLSchema-instance';
@@ -281,6 +282,13 @@ function nodeIdentifier(vue: ModelView, nodeId: string): string {
   return `id-view-${ vue.id.toLowerCase() }-${ nodeId.toLowerCase() }`;
 }
 
+/** The r, g and b attributes of a '#rrggbb' color. */
+function rgbAttributes(hex: string): string {
+  const channel = (start: number) => parseInt(hex.slice(start, start + 2), 16);
+
+  return `r="${ channel(1) }" g="${ channel(3) }" b="${ channel(5) }"`;
+}
+
 function writeView(
     write: (line: string) => void,
     ir: ArchimateModelIR,
@@ -289,6 +297,9 @@ function writeView(
 ): void {
 
   const geometry = resolveViewGeometry(vue, graphics);
+
+  const nodeGeometries = (graphics.vues && graphics.vues[ vue.id ] &&
+    graphics.vues[ vue.id ].noeuds) || {};
 
   const viewpoint = vue.point_de_vue
     ? ` viewpoint="${ escapeAttr(vue.point_de_vue) }"`
@@ -327,6 +338,16 @@ function writeView(
         `xsi:type="Label" ${ bounds }>`);
       write(`${ indent }  <label xml:lang="${ escapeAttr(ir.lang) }">${
         escapeText(noeud.note) }</label>`);
+
+      // a colored note (ticket 9efd3582): its hue as the fill of its
+      // style; a value the palette does not know is not written
+      const hue = noteHueOf(nodeGeometries[ noeud.id ]?.couleur);
+
+      if (hue) {
+        write(`${ indent }  <style>`);
+        write(`${ indent }    <fillColor ${ rgbAttributes(hue) } />`);
+        write(`${ indent }  </style>`);
+      }
     } else {
       write(
         `${ indent }<node identifier="${ escapeAttr(identifier) }" ` +

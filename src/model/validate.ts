@@ -220,6 +220,21 @@ export function validateHydratedModel(
     });
   }
 
+  // the items of the legend: one id each (a mark names its item by id)
+  const itemIds = new Set<string>();
+
+  for (const item of (model.legende && model.legende.items) || []) {
+    if (itemIds.has(item.id)) {
+      errors.push({
+        code: 'legende-item-en-double',
+        message: `l'id « ${ item.id } » est donné à deux items de la légende`,
+        element: item.id
+      });
+    }
+
+    itemIds.add(item.id);
+  }
+
   return { errors, warnings };
 }
 

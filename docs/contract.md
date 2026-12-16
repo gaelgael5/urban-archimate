@@ -53,7 +53,8 @@ vues:
 - The **graphics** file only holds the drawing: absolute positions or
   positions relative to another node (`relatif`/`dx`/`dy`), sizes
   (`l`/`h`), anchors, bends (`points`), position of the texts
-  (`libelle`).
+  (`libelle`), background of a note (`couleur`, see "Note colors"),
+  place of the legend box (`legende`, see "Model legend").
 - **Arrow ends placed by hand.** When the end of an arrow is dragged
   along the side of a block (or its first or last segment is moved),
   the graphics of the connection keep the side it touches
@@ -84,7 +85,9 @@ entries each name the faulty element. Checks on load:
 6. a relationship placed on a generic element
    (`connexion-relation-generique`), or a link drawn only that touches
    a note or a frame (`connexion-generique-extremite`) — see "Generic
-   elements (mock-up)".
+   elements (mock-up)";
+7. two legend items with the same id (`legende-item-en-double`) — see
+   "Model legend".
 
 ## Delegates (functions provided by the host)
 
@@ -181,6 +184,8 @@ The custom element carries the same contract as the
 | `getCultures()`, `setCultures(cultures)`, `getDisplayedCulture()`, `setDisplayedCulture(culture)`, `setLabel(culture, cle, texte)`, `getLabels(cle)`, `countLabels(culture)` | the cultures of the model and the labels by culture (see "Cultures of a model") |
 | `setObjectsInError(cles)`, `getObjectsInError()` | the objects the host reports in error, whose name is drawn in red (see "Objects in error") |
 | `setRelationStyles(styles)`, `getRelationStyles()` | the line of the relationships imposed by the host, by relationship type: pattern, color, width (see "Relationship style") |
+| `getNoteColors()`, `getNoteColor(nodeId)`, `setNoteColor(nodeId, color)` | the background color of a note, from a fixed palette (see "Note colors") |
+| `getLegend()`, `setLegend(items)`, `countLegendMarks(id)`, `getElementLegend(target)`, `setElementLegend(target, ids)`, `isLegendShown()`, `setLegendShown(shown)` | the legend of the model: its items, the elements they mark, its box per view (see "Model legend") |
 | `editor` (property) | the underlying `UrbanArchimateEditor` facade |
 
 **Framing: `fit(options?)`.** Centers the drawing of the displayed
@@ -450,6 +455,7 @@ view, the host passes the displayed view (the one of the last
 | `vue-changed` | when the displayed view changes | `{ vueId }` |
 | `import-done` | at the end of a load | `{ warnings }` |
 | `culture-change` | at load, and when the cultures or the displayed culture change | `{ cultures, culture_affichee }` |
+| `legend-change` | at load, at a view change, and when the legend, a mark or the display of the box change (undo included) | `{ items, affichee }` |
 | `copy` | when a copy keeps the selection | `{ count }` |
 | `paste` | at the end of a paste | the report (`PasteReport`) |
 
@@ -669,6 +675,169 @@ interface RelationStyle {
   `relationStyles` option at creation. The `RelationStyle` type is
   exported with the public types.
 
+## Note colors
+
+A note can take a **background color**, chosen from a fixed palette of
+light hues. The color belongs to the note, in its view: two notes of
+the same view can have two colors.
+
+```js
+diagram.getNoteColors();
+// [ { id: 'yellow', libelle: { fr: 'Jaune', en: 'Yellow' }, couleur: '#FFF4B3' }, … ]
+diagram.setNoteColor('N4', 'blue');   // node id of the note, as `viewElementId`
+diagram.getNoteColor('N4');           // 'blue'
+diagram.setNoteColor('N4', null);     // back to the default background
+```
+
+| id | fr | en | hue |
+|---|---|---|---|
+| `yellow` | Jaune | Yellow | `#FFF4B3` |
+| `orange` | Orange | Orange | `#FFE0C2` |
+| `red` | Rouge | Red | `#FFD6D6` |
+| `pink` | Rose | Pink | `#F9D9EE` |
+| `purple` | Violet | Purple | `#E6DCF7` |
+| `blue` | Bleu | Blue | `#D6E8FA` |
+| `green` | Vert | Green | `#D8F0DA` |
+| `grey` | Gris | Grey | `#E7EAED` |
+
+- **Saved in the graphics**: `vues.<view>.noeuds.<node>.couleur` holds
+  the **id** of the hue, never a color code, so that the palette can
+  evolve. A note never colored, or set back to default, has no
+  `couleur` key: it is saved as before.
+- **Readable**: the text of a colored note is dark (`#0D1C26`),
+  whatever the theme. The hues are light enough for this text, in the
+  light theme as in the dark theme. The default background stays the
+  theme's (`--ua-notation-note`).
+- **An unknown value** (written by hand, or coming from a newer
+  version) is drawn with the default background, and `save()` returns
+  it as is. `getNoteColor` returns it as is too.
+- **Undo**: changing the color is a step of the history (Ctrl + Z,
+  Ctrl + Y). The same color creates no step. Event: `changed`
+  (`{ scope: 'graphics' }`), like any change of the drawing.
+- **Selection**: the `selection` event gives the current color of each
+  selected note (`couleur`, `null` for the default background).
+- **Right click**: with notes in the selection, the menu offers
+  "Couleur de la note"; its submenu gives "Par défaut" (default) and
+  the eight hues. All the selected notes change in one step.
+- **Copy-paste** keeps the color of the note.
+- **Exports**: SVG and PNG draw the hue. The Open Group exchange keeps
+  the note with its hue in its style
+  (`<style><fillColor r g b /></style>`, after its `<label>`); an
+  unknown value writes no style there.
+- **Read-only**: the color is shown, `setNoteColor` is refused and the
+  menu is greyed out.
+- **Errors**: a refusal throws a `NoteColorError` (exported by the
+  package) whose `code` is `couleur-inconnue` (neither an id of the
+  palette nor `null`), `note-inconnue` (not a note of the displayed
+  view), `lecture-seule` (read-only) or `aucun-modele` (no model).
+
+## Model legend
+
+A model can carry a **legend**: an ordered list of items
+`{ id, libelle, couleur }` (id, label, color). Each element can be
+marked by one or several items. The mark holds in **all the views**
+where the element is drawn. Each view can show a **"Légende" box**
+that lists the items.
+
+```js
+diagram.setLegend([
+  { id: 'a', libelle: 'Groupe applicatif', couleur: '#2e7d32' },
+  { id: 'acme', libelle: 'Périmètre Acme', couleur: '#1565c0' }
+]);
+diagram.setElementLegend('APP-LIBRAIRIE', [ 'a' ]);            // by key
+diagram.setElementLegend({ viewElementId: 'N7' }, [ 'acme' ]); // generic element
+diagram.getElementLegend('APP-LIBRAIRIE');                      // [ 'a' ]
+diagram.countLegendMarks('a');      // elements that removing 'a' would unmark
+diagram.setLegendShown(true);       // box in the displayed view
+diagram.isLegendShown();            // true
+```
+
+**Saved format.** In the model, after the cultures:
+
+```yaml
+legende:
+  items:
+    - { id: a, libelle: Groupe applicatif, couleur: '#2e7d32' }
+    - { id: acme, libelle: Périmètre Acme, couleur: '#1565c0' }
+  elements:                 # by element key, the ids of its items
+    APP-LIBRAIRIE: [ a ]
+vues:
+  - id: VUE-1
+    noeuds:
+      - { id: N7, generique: { type: application, archimate: ApplicationComponent, nom: Futur outil, legende: [ acme ] } }
+```
+
+and in the graphics, the place of the box of each view that shows it
+(top-left corner): `vues.<view>.legende: { x, y }`.
+
+- **The mark is in the model**, never in the `data` of the object. An
+  element is designated by its key; a generic element (without key) by
+  `{ viewElementId }`, the id of its node in the displayed view, and
+  carries its items in `generique.legende`. Relationships are not
+  marked.
+- **Without a legend, nothing changes**: a model without items is
+  saved byte for byte as before. `legende` is only written when there
+  is at least one item; `elements`, only when there is at least one
+  mark. The keys of `elements` are sorted, and the ids of a mark follow
+  the order of the items: `load(save())` then `save()` gives the same
+  bytes.
+- **Dots**: a marked element carries small round dots in the colors of
+  its items, at the top left of the block (the pictogram is at the top
+  right, the "not translated" mark at the bottom left). Up to 4 dots in
+  a square; beyond, 3 dots then "+n". Each dot has a rim (so that a
+  light color stays visible) and a tooltip with the label of its item;
+  the one of "+n" lists the hidden items.
+- **Box**: it lists the items (dot and label), under the title
+  "Légende". Each view shows it or not, at its own place. When shown,
+  it is placed to the right of the drawing, at the top (in an empty
+  view: at the top left of the visible area), and the view scrolls so
+  that it is visible. In edit mode, it moves with the mouse. When
+  hidden, its place is no longer saved. **A legend without items draws
+  no box**, even in a view that shows it.
+- **Not ArchiMate elements**: dots and box are neither selectable, nor
+  taken by the lasso or "Select all", nor copied, nor counted in the
+  exports, and the box has no property grid. A click on the box does
+  not change the selection.
+- **Removing an item removes its marks**, everywhere.
+  `countLegendMarks(id)` gives beforehand the number of elements it
+  marks (retained elements and generic elements of all views), so that
+  the host can ask for confirmation.
+- **An orphan mark** — to a key that is not a retained element (a
+  relationship, a removed element) or to an absent item — is ignored
+  when drawing and removed on save, without error.
+- **Undo**: changing the items, marking an element, showing, hiding or
+  moving the box are steps of the history (Ctrl + Z). A call that
+  changes nothing emits nothing.
+- **Events**: `legend-change` (`{ items, affichee }`: the items, and
+  whether the displayed view shows the box) on every change, at load
+  and at a view change. Items and marks emit `changed`
+  (`{ scope: 'model' }`); showing, hiding or moving the box,
+  `changed` (`{ scope: 'graphics' }`).
+- **Labels**: the labels of the items are **not translated**; the host
+  gives the ones it wants to see. The title of the box is "Légende".
+- **Colors**: `#rrggbb` only. An empty or duplicate id, an empty label
+  or an invalid color refuse the whole call.
+- **Exports**: SVG and PNG show the dots and the box of the view when
+  it shows it, within the frame of the image; the box is in the active
+  layer of the canvas, like the rest of the drawing (class
+  `ua-legende`), for a host that takes the SVG there itself. The Open
+  Group exchange, Mermaid and PlantUML keep no trace of it.
+- **Read-only**: dots and box are shown, nothing can be modified.
+  `setLegendShown` stays allowed as a mere display: nothing is saved,
+  no `changed`, only `legend-change`; the exports show what the screen
+  shows.
+- **Errors**: a refusal throws a `LegendError` (exported by the
+  package) whose `code` is `legende-invalide` (not an array, item
+  without id or label), `couleur-invalide`, `item-en-double`,
+  `item-inconnu` (`setElementLegend` with an id outside the legend),
+  `element-inconnu` (neither an element of the model nor a generic
+  element of the displayed view), `lecture-seule` or `aucun-modele`.
+  Without a model, `getLegend` returns `[]` and `isLegendShown`
+  returns `false`.
+- **Facade**: the same methods on `UrbanArchimateEditor`. The types
+  `LegendItem`, `ModelLegend`, `LegendTarget`, `LegendChangeEvent` and
+  `NoteColor` are exported with the public types.
+
 ## Generic elements (mock-up)
 
 A **generic element** is a typed box attached to **no object** of the
@@ -886,9 +1055,12 @@ attributes. An empty optional value is not sent.
   `node`, `connection`, `note`, `cadre` (frame), or `null` when the
   selection is empty), the full list `elements` (one entry per
   selected element, in selection order, each with `cle` — absent for a
-  note, a frame or a generic element —, `viewElementId`, `kind`, and
-  `generique: true` for a generic element or a link drawn only), and
-  `count`, the number of selected elements (`elements.length`).
+  note, a frame or a generic element —, `viewElementId`, `kind`,
+  `generique: true` for a generic element or a link drawn only, and
+  `couleur` for a note: the id of its color, or `null` for the default
+  background — see "Note colors"), and `count`, the number of selected
+  elements (`elements.length`). The fields of the first element also
+  include its `couleur` when it is a note.
 - **Relationship labels**: a connection whose relationship has a name
   shows it at the middle of the line; no name, no label. The schema of
   a relationship type can carry **`x-etiquettes`**, an ordered list

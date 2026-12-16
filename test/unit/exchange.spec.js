@@ -57,11 +57,65 @@ describe('exchange — Open Group export', () => {
       return;
     }
 
-    for (const model of [ parseYaml(exampleYaml), withGenerics() ]) {
+    for (const model of [ parseYaml(exampleYaml), withGenerics(), withColorAndLegend() ]) {
       validateXsd(exportExchange(model));
     }
   });
+
+  it('writes the hue of a colored note as its fill, and nothing of the legend', () => {
+    const plain = exportExchange(withPlacedNote());
+    const xml = exportExchange(withColorAndLegend());
+
+    expect(xml).toContain([
+      '          <label xml:lang="fr">Source : atelier du 2 décembre</label>',
+      '          <style>',
+      '            <fillColor r="255" g="244" b="179" />',
+      '          </style>'
+    ].join('\n'));
+
+    // only the note style differs: the legend (items, marks, box) leaves
+    // no trace in the exchange format
+    expect(xml.replace(/\s*<style>[\s\S]*?<\/style>/, '')).toBe(plain);
+  });
+
+  it('writes no style for a note color the palette does not know', () => {
+    const model = withColorAndLegend();
+    model.graphique.data.vues[ 'VUE-COOPERATION' ].noeuds.N4.couleur = 'turquoise';
+
+    expect(exportExchange(model)).toBe(exportExchange(withPlacedNote()));
+  });
 });
+
+/** The example with its note (N4) placed. */
+function withPlacedNote() {
+  const model = parseYaml(exampleYaml);
+
+  model.graphique.data.vues[ 'VUE-COOPERATION' ].noeuds.N4 = { x: 400, y: 300, l: 180, h: 60 };
+
+  return model;
+}
+
+/**
+ * The example with its note in yellow, a legend (Acme, two items)
+ * marking two elements and shown in the view.
+ */
+function withColorAndLegend() {
+  const model = withPlacedNote();
+  const vue = model.graphique.data.vues[ 'VUE-COOPERATION' ];
+
+  vue.noeuds.N4.couleur = 'yellow';
+  vue.legende = { x: 600, y: 20 };
+
+  model.legende = {
+    items: [
+      { id: 'acme', libelle: 'Périmètre Acme', couleur: '#2e7d32' },
+      { id: 'lib', libelle: 'Librairie', couleur: '#c0392b' }
+    ],
+    elements: { 'APP-BOUTIQUE': [ 'acme', 'lib' ], 'OBJ-COMMANDE': [ 'lib' ] }
+  };
+
+  return model;
+}
 
 /** The example with a generic element and a link drawn only. */
 function withGenerics() {

@@ -452,6 +452,11 @@ export function placeGeneric(
   node.hostNodeId = hostNodeId;
   node.hostGeneric = { type: generique.type, archimate: generique.archimate };
 
+  // the legend marks of a pasted generic element (ticket 2095cf26)
+  if (generique.legende && generique.legende.length) {
+    node.uaLegende = [ ...generique.legende ];
+  }
+
   const elementFactory = viewer.get('elementFactory');
   const modeling = viewer.get('modeling');
   const canvas = viewer.get('canvas');
@@ -549,10 +554,11 @@ export function placeNote(
     context: PlacementContext,
     position: { x: number, y: number },
     texte = '',
-    options: NodeOptions = {}
+    options: NodeOptions = {},
+    couleur?: string
 ): any {
 
-  return placeViewOnly(context, position, { note: texte }, 'Label', {
+  return placeViewOnly(context, position, { note: texte, couleur }, 'Label', {
     size: { width: 150, height: 70 },
     ...options
   });
@@ -588,7 +594,7 @@ function createNode(
 function placeViewOnly(
     context: PlacementContext,
     position: { x: number, y: number },
-    attributes: { note?: string, cadre?: string },
+    attributes: { note?: string, cadre?: string, couleur?: string },
     type: string,
     options: NodeOptions
 ): any {
@@ -605,6 +611,11 @@ function placeViewOnly(
   });
 
   node.hostNodeId = hostNodeId;
+
+  // the background of a pasted note (ticket 9efd3582)
+  if (attributes.couleur !== undefined) {
+    node.uaNoteColor = attributes.couleur;
+  }
 
   const elementFactory = viewer.get('elementFactory');
   const modeling = viewer.get('modeling');

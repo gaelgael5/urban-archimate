@@ -90,6 +90,20 @@ de ces objets. Il ne touche jamais au disque : c'est l'hôte qui lit et
   pointe prend la couleur. Dans les exports d'image aussi, jamais
   enregistré. Voir le
   [contrat](./docs/contrat.md#style-des-relations).
+- **Couleur des notes** : une note prend un fond dans une palette de
+  huit teintes claires (`getNoteColors`, `setNoteColor`, menu du clic
+  droit), enregistré dans le graphique par son id, gardé par le
+  copier-coller et les exports. Voir le
+  [contrat](./docs/contrat.md#couleur-des-notes).
+- **Légende du modèle** : le modèle porte des items ordonnés
+  `{ id, libelle, couleur }` (`setLegend`) ; l'hôte en marque des
+  éléments (`setElementLegend`, par clé ou `{ viewElementId }` pour un
+  élément générique), dans toutes les vues. Les éléments marqués
+  portent des pastilles de couleur avec une infobulle ; chaque vue peut
+  montrer un cartouche « Légende » déplaçable (`setLegendShown`,
+  événement `legend-change`). Les libellés des items sont donnés par
+  l'hôte et **ne sont pas traduits**. Voir le
+  [contrat](./docs/contrat.md#légende-du-modèle).
 - Lecture seule, thème par variables CSS (`--ua-*`).
 
 ## Installation et utilisation
@@ -99,7 +113,7 @@ embarque le JS construit, les types TypeScript du contrat, le JSON
 Schema du modèle hydraté et les notices de licence.
 
 ```bash
-pip install urban-archimate==0.16.0
+pip install urban-archimate==0.17.0
 ```
 
 ```python

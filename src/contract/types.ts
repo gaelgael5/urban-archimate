@@ -209,6 +209,12 @@ export interface Generic {
 
   /** Name shown in the drawing (an element: its box; a link: its label). */
   nom?: string;
+
+  /**
+   * Legend items marking a generic element (ids of `legende.items` of
+   * the model), in the order of the items. Elements only.
+   */
+  legende?: string[];
 }
 
 /**
@@ -311,6 +317,35 @@ export interface Model {
 
   /** Labels by culture, then by object key (element or relation). */
   libelles?: CultureLabels;
+
+  /** Legend of the model: its items and the elements they mark. */
+  legende?: ModelLegend;
+}
+
+/** One item of the legend of a model. */
+export interface LegendItem {
+
+  /** Stable id, chosen by the host. */
+  id: string;
+
+  /** Text shown in the legend (never translated). */
+  libelle: string;
+
+  /** Color of the item: '#rrggbb'. */
+  couleur: string;
+}
+
+/** The legend of a model, as saved (`modele.legende`). */
+export interface ModelLegend {
+
+  /** The items, in their order. */
+  items: LegendItem[];
+
+  /**
+   * The marked elements: by key, the ids of their items, in the order
+   * of `items`. A generic element carries its own (`generique.legende`).
+   */
+  elements?: Record<ObjectKey, string[]>;
 }
 
 /** A BCP 47 culture code, as written in `cultures`. */
@@ -355,6 +390,9 @@ export interface HydratedModel {
 
   /** See {@link Model.libelles}. */
   libelles?: CultureLabels;
+
+  /** See {@link Model.legende}. */
+  legende?: ModelLegend;
 }
 
 // ---------------------------------------------------------------------------
@@ -380,6 +418,12 @@ export interface NodeGeometry {
 
   /** Height. */
   h?: number;
+
+  /**
+   * Background color of a note: an id of the palette (`getNoteColors`).
+   * Absent: the default background. Notes only.
+   */
+  couleur?: string;
 }
 
 /** Anchor side of a connection end. */
@@ -431,6 +475,12 @@ export interface ConnectionGeometry {
 export interface ViewGraphics {
   noeuds?: Record<string, NodeGeometry>;
   connexions?: Record<string, ConnectionGeometry>;
+
+  /**
+   * The legend box of the view, shown at this place (top-left corner).
+   * Absent: the legend is not shown in the view.
+   */
+  legende?: { x: number, y: number };
 }
 
 /** The graphics file: one entry per view of the model. */
@@ -829,6 +879,13 @@ export interface SelectionElement {
    * 'connection'): attached to no object, so no `cle`.
    */
   generique?: boolean;
+
+  /**
+   * Background color of a note (kind 'note' only): an id of the palette,
+   * or null for the default background. A value the palette does not
+   * know is given as it is in the graphics file.
+   */
+  couleur?: string | null;
 }
 
 /** Emitted whenever the selection changes. */
@@ -845,6 +902,9 @@ export interface SelectionEvent {
 
   /** True when the FIRST selected element is generic (see SelectionElement). */
   generique?: boolean;
+
+  /** Background color of the FIRST selected element, a note (see SelectionElement). */
+  couleur?: string | null;
 
   /** Every selected element, in diagram selection order. */
   elements: SelectionElement[];
@@ -914,10 +974,52 @@ export interface RelationStyle {
   epaisseur?: number;
 }
 
+// ---------------------------------------------------------------------------
+// Background color of the notes
+// ---------------------------------------------------------------------------
+
+/** A hue of the note palette (`getNoteColors`). */
+export interface NoteColor {
+
+  /** Stable id, saved in the graphics file: 'yellow', 'blue'... */
+  id: string;
+
+  /** Name of the hue, in French and in English. */
+  libelle: { fr: string, en: string };
+
+  /** The hue drawn: '#rrggbb'. */
+  couleur: string;
+}
+
+// ---------------------------------------------------------------------------
+// Legend of the model
+// ---------------------------------------------------------------------------
+
+/**
+ * An element the legend marks: its key (in every view), or a generic
+ * element of the displayed view by its node id (the `viewElementId` of
+ * the selection event).
+ */
+export type LegendTarget = ObjectKey | { viewElementId: string };
+
+/**
+ * Emitted when the legend changes: its items, the marks of an element,
+ * or whether the displayed view shows it (an undo too); also at load
+ * and when another view is displayed.
+ */
+export interface LegendChangeEvent {
+
+  /** The items of the legend, in their order. */
+  items: LegendItem[];
+
+  /** Whether the displayed view shows the legend box. */
+  affichee: boolean;
+}
+
 /** Event names used by the component. */
 export type EventName =
   'changed' | 'selection' | 'vue.changed' | 'import.done' | 'copy' | 'paste' |
-  'culture-change';
+  'culture-change' | 'legend-change';
 
 // ---------------------------------------------------------------------------
 // Errors

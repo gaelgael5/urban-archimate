@@ -87,12 +87,20 @@ import type {
 import { OBJECT_KEY_PATTERN } from '../contract/types.ts';
 import type { RelationStyle } from '../contract/types.ts';
 import { checkRelationStyles, copyRelationStyles } from './relation-styles.ts';
+import type { LegendChangeEvent, LegendItem, LegendTarget, NoteColor } from '../contract/types.ts';
+import {
+  isNoteColor,
+  noteColors,
+  noteHueOf,
+  NOTE_TEXT_COLOR,
+  NoteColorError
+} from '../model/note-colors.ts';
 
 import { loadHydratedModel, vueToOpen } from '../model/load.ts';
 import { applyRules } from '../rules/engine.ts';
 import { exportExchange } from '../exchange/export.ts';
 
-import { drawingBounds, viewElementsOf } from './drawing-bounds.ts';
+import { boundsOf as drawnBoundsOf, drawingBounds, viewElementsOf } from './drawing-bounds.ts';
 import {
   delegatedMatches,
   placedObjects,
@@ -134,7 +142,25 @@ import {
   type PlacementContext
 } from './placement.ts';
 
-import { registerViewCommands, runGrouped, swapFields } from './view-commands.ts';
+import {
+  LEGEND_COMMAND,
+  registerViewCommands,
+  runGrouped,
+  swapFields,
+  swapLegend,
+  type SwapChange
+} from './view-commands.ts';
+import LegendBoxModule from './legend-box.ts';
+import {
+  checkLegendItems,
+  checkMarkIds,
+  copyItems,
+  LegendError,
+  orderedMarks,
+  sameItems,
+  withItems,
+  withMarks
+} from '../model/legend.ts';
 
 import { Toolbox, type ArmedTool } from '../toolbox/Toolbox.ts';
 import {
@@ -298,6 +324,18 @@ export class UrbanArchimateEditor {
 
   /** Line style by relationship type of the host (display, never saved). */
   private _relationStyles: Record<string, RelationStyle> = {};
+
+  /**
+   * Read-only mode: the legend box shown or hidden by the host, by
+   * view (display only, never saved; see `setLegendShown`).
+   */
+  private _legendDisplay = new Map<string, { x: number, y: number } | null>();
+
+  /** What the commands since the last `changed` touched (its scopes). */
+  private _changeScopes = new Set<string>();
+
+  /** Whether a legend command ran since the last `changed`. */
+  private _legendChanged = false;
 
   /**
    * The model being drawn, for the cultures: set before an import, so
@@ -534,7 +572,9 @@ export class UrbanArchimateEditor {
     // copying work in read-only mode too)
     const editingModules = (modeler.prototype._modules as any[])
       .filter((module) => !excluded.has(module))
-      .concat([ EditingModule, ImportCropModule, LabelHighlightModule, LassoToolModule ]);
+      .concat([
+        EditingModule, ImportCropModule, LabelHighlightModule, LassoToolModule, LegendBoxModule
+      ]);
 
     // labels drawn in the diagram follow the host theme
     // (--ua-police-diagramme); the renderer also measures text with this
@@ -549,21 +589,31 @@ export class UrbanArchimateEditor {
     const archimateRelationStyle = {
       styleOf: (connection: any) => this._relationStyleOf(connection)
     };
+    // what the host adds to the drawing: the background of a note, the
+    // legend dots of a block
+    const archimateDecorations = {
+      noteColorOf: (shape: any) => this._noteColorOf(shape),
+      legendOf: (shape: any) => this._legendOf(shape)
+    };
 
     this._viewer = this._readOnly
       ? new (NavigatedViewer as any)({
         container: this._canvasHost,
-        additionalModules: [ ImportCropModule, LabelHighlightModule, LassoToolModule ],
+        additionalModules: [
+          ImportCropModule, LabelHighlightModule, LassoToolModule, LegendBoxModule
+        ],
         textRenderer,
         archimateNotation,
-        archimateRelationStyle
+        archimateRelationStyle,
+        archimateDecorations
       })
       : new (Modeler as any)({
         container: this._canvasHost,
         modules: editingModules,
         textRenderer,
         archimateNotation,
-        archimateRelationStyle
+        archimateRelationStyle,
+        archimateDecorations
       });
 
     this._buildZoomBar();
@@ -646,6 +696,13 @@ export class UrbanArchimateEditor {
         entry.generique = true;
       }
 
+      // the background of a note, as written (null: the default one)
+      if (entry.kind === 'note') {
+        entry.couleur = typeof businessObject.uaNoteColor === 'string'
+          ? businessObject.uaNoteColor
+          : null;
+      }
+
       return entry;
     };
 
@@ -688,7 +745,33 @@ export class UrbanArchimateEditor {
       // grouped gestures, and in-place changes (attach a generic element)
       registerViewCommands(this._viewer.get('commandStack'));
 
+      // what each command touches: a legend change says it (its items
+      // and marks are in the model, its box in the graphics), any
+      // other command changes the drawing of the view
+      const collectScope = (event: any) => {
+        if (event.command === LEGEND_COMMAND) {
+          this._legendChanged = true;
+          this._changeScopes.add(event.context.scope);
+        } else {
+          this._changeScopes.add('graphics');
+        }
+      };
+
+      eventBus.on('commandStack.executed', collectScope);
+      eventBus.on('commandStack.reverted', collectScope);
+
       eventBus.on('commandStack.changed', () => {
+        const scopes = this._changeScopes.size ? [ ...this._changeScopes ] : [ 'graphics' ];
+        const legendChanged = this._legendChanged;
+
+        this._changeScopes.clear();
+        this._legendChanged = false;
+
+        // the dots and the box follow the legend (and its undo)
+        if (legendChanged && !this._importing) {
+          this._redrawLegend();
+        }
+
         // the panel follows what the selected element became (attach,
         // undo...), unless a form waits for the user
         if (!this._grid?.isEditing()) {
@@ -696,7 +779,16 @@ export class UrbanArchimateEditor {
         }
 
         if (!this._importing) {
-          this._emit('changed', { scope: 'graphics' });
+          for (const scope of scopes) {
+            this._emit('changed', { scope });
+          }
+
+          if (legendChanged) {
+            this._emitLegendChange();
+          } else {
+            // a paste or an undo may draw over the box: it stays on top
+            this._renderLegendBox();
+          }
 
           // the set of placed elements may have changed: the host
           // gets asked again for the toolbox (debounced, and only
@@ -776,6 +868,10 @@ export class UrbanArchimateEditor {
     this._snapshot = snapshotOf(model);
     this._currentVue = firstVue;
     this._newRelationships = [];
+    this._legendDisplay.clear();
+
+    // the legend box of the view, over the drawing
+    this._renderLegendBox();
 
     // the initial import fired import.render.complete before the
     // model above was in place: create the labels now (idempotent)
@@ -791,6 +887,9 @@ export class UrbanArchimateEditor {
 
     // the host fills its culture controls from here, for every model
     this._emitCultureChange();
+
+    // and its legend controls (items, box shown or not)
+    this._emitLegendChange();
 
     return { warnings };
   }
@@ -834,11 +933,15 @@ export class UrbanArchimateEditor {
     this._currentVue = vue;
     this._grid?.clear();
     this._updateViewTabs();
+    this._renderLegendBox();
 
     // the toolbox of this view is asked to the host, with its viewpoint
     await this._refreshToolbox();
 
     this._emit('vue.changed', { vueId });
+
+    // each view shows its legend box or not
+    this._emitLegendChange();
   }
 
   /**
@@ -2577,6 +2680,465 @@ export class UrbanArchimateEditor {
     }
   }
 
+  // ---------------------------------------------------------------------------
+  // Background color of the notes (ticket 9efd3582)
+  // ---------------------------------------------------------------------------
+
+  /** The palette of the notes: id, name in French and English, hue. */
+  getNoteColors(): NoteColor[] {
+    return noteColors();
+  }
+
+  /**
+   * The color of a note of the displayed view, by its node id (the
+   * `viewElementId` of the selection event): an id of the palette, or
+   * null for the default background. A value the palette does not know
+   * is returned as written in the graphics file (and drawn as default).
+   */
+  getNoteColor(viewElementId: string): string | null {
+    const note = this._noteShape('getNoteColor', viewElementId);
+    const couleur = note.businessObject.uaNoteColor;
+
+    return typeof couleur === 'string' ? couleur : null;
+  }
+
+  /**
+   * Colors a note of the displayed view: an id of the palette, or null
+   * for the default background (the graphics file then holds no
+   * `couleur`, as for a note never colored). One undo step; `changed`
+   * (scope `graphics`). Refused in read-only mode, for a node that is
+   * not a note, and for an id the palette does not know.
+   */
+  setNoteColor(viewElementId: string, couleur: string | null): void {
+    if (this._hydrated && this._readOnly) {
+      throw new NoteColorError('lecture-seule', 'setNoteColor : impossible en lecture seule');
+    }
+
+    const note = this._noteShape('setNoteColor', viewElementId);
+
+    if (couleur !== null && !isNoteColor(couleur)) {
+      throw new NoteColorError('couleur-inconnue',
+        `setNoteColor : « ${ String(couleur) } » n'est pas une couleur de la palette ` +
+        `(${ noteColors().map((color) => color.id).join(', ') }), ni null`);
+    }
+
+    this._colorNotes([ note ], couleur);
+  }
+
+  /** Colors the notes, as one undo step (nothing when none changes). */
+  private _colorNotes(notes: any[], couleur: string | null): void {
+    const value = couleur === null ? undefined : couleur;
+    const changed = notes.filter((note) => note.businessObject.uaNoteColor !== value);
+
+    if (!changed.length) {
+      return;
+    }
+
+    swapFields(this._viewer.get('commandStack'),
+      changed.map((note) => ({ target: note.businessObject, values: { uaNoteColor: value } })),
+      changed);
+  }
+
+  /** A note of the displayed view, by its node id; refused otherwise. */
+  private _noteShape(call: string, viewElementId: string): any {
+    if (!this._hydrated || !this._built) {
+      throw new NoteColorError('aucun-modele', `${ call } : aucun modèle chargé`);
+    }
+
+    const note = this._viewer.get('elementRegistry').find((element: any) =>
+      !element.labelTarget && isNote(element) &&
+      element.businessObject.hostNodeId === viewElementId);
+
+    if (!note) {
+      throw new NoteColorError('note-inconnue',
+        `${ call } : « ${ String(viewElementId) } » n'est pas une note de la vue affichée`);
+    }
+
+    return note;
+  }
+
+  // ---------------------------------------------------------------------------
+  // Legend of the model (ticket 2095cf26)
+  // ---------------------------------------------------------------------------
+
+  /** The items of the legend, in their order ([] without legend). */
+  getLegend(): LegendItem[] {
+    return copyItems((this._hydrated && this._hydrated.legende && this._hydrated.legende.items) || []);
+  }
+
+  /**
+   * Replaces the items of the legend `{ id, libelle, couleur }`, in
+   * their order (`[]`: no legend). Ids are unique non-empty texts,
+   * labels non-empty texts (never translated), colors '#rrggbb'; a
+   * wrong item refuses the whole call. The marks of an item taken out
+   * go with it (see `countLegendMarks`). One undo step; `legend-change`
+   * and `changed` (scope `model`). Refused in read-only mode.
+   */
+  setLegend(items: LegendItem[]): void {
+    const hydrated = this._legendModel('setLegend', true);
+    const checked = checkLegendItems(items);
+
+    if (sameItems((hydrated.legende && hydrated.legende.items) || [], checked)) {
+      return;
+    }
+
+    const changes: SwapChange[] = [
+      { target: hydrated, values: { legende: withItems(hydrated.legende, checked) } }
+    ];
+
+    // a generic element keeps the marks of the items still there
+    for (const node of this._genericNodes()) {
+      const kept = orderedMarks(node.uaLegende, checked);
+
+      if (!sameIds(kept, node.uaLegende)) {
+        changes.push({ target: node, values: { uaLegende: kept.length ? kept : undefined } });
+      }
+    }
+
+    swapLegend(this._viewer.get('commandStack'), changes, 'model');
+  }
+
+  /**
+   * How many elements an item marks, in every view: what taking it out
+   * of the legend (`setLegend`) would unmark. 0 for an unknown id.
+   */
+  countLegendMarks(id: string): number {
+    const hydrated = this._legendModel('countLegendMarks', false);
+    const items = (hydrated.legende && hydrated.legende.items) || [];
+    const retained = this._retainedElements();
+
+    const marked = Object.entries((hydrated.legende && hydrated.legende.elements) || {})
+      .filter(([ cle, ids ]) => retained.has(cle) && orderedMarks(ids, items).includes(id))
+      .length;
+
+    const generics = this._genericNodes()
+      .filter((node) => orderedMarks(node.uaLegende, items).includes(id))
+      .length;
+
+    return marked + generics;
+  }
+
+  /**
+   * The items marking an element, in the order of the legend: by its
+   * key, or `{ viewElementId }` for a generic element of the displayed
+   * view. Refused for anything else (a relationship, an unknown key).
+   */
+  getElementLegend(target: LegendTarget): string[] {
+    const hydrated = this._legendModel('getElementLegend', false);
+    const items = (hydrated.legende && hydrated.legende.items) || [];
+    const resolved = this._legendTarget('getElementLegend', target);
+
+    return orderedMarks(resolved.node
+      ? resolved.node.uaLegende
+      : hydrated.legende?.elements?.[ resolved.cle! ], items);
+  }
+
+  /**
+   * Marks an element with items of the legend (ids; `[]` unmarks it):
+   * by its key, the mark holds in every view where it is drawn; a
+   * generic element (`{ viewElementId }`) carries its own. Kept in the
+   * model, never in the data of the object. One undo step;
+   * `legend-change` and `changed` (scope `model`). Refused in read-only
+   * mode, and for an id that is not an item of the legend.
+   */
+  setElementLegend(target: LegendTarget, ids: string[]): void {
+    const hydrated = this._legendModel('setElementLegend', true);
+    const items = (hydrated.legende && hydrated.legende.items) || [];
+    const resolved = this._legendTarget('setElementLegend', target);
+    const marks = checkMarkIds(ids, items);
+
+    if (resolved.node) {
+      if (sameIds(marks, orderedMarks(resolved.node.uaLegende, items))) {
+        return;
+      }
+
+      swapLegend(this._viewer.get('commandStack'), [
+        { target: resolved.node, values: { uaLegende: marks.length ? marks : undefined } }
+      ], 'model');
+
+      return;
+    }
+
+    const cle = resolved.cle!;
+
+    if (!hydrated.legende ||
+        sameIds(marks, orderedMarks(hydrated.legende.elements?.[ cle ], items))) {
+      return;
+    }
+
+    swapLegend(this._viewer.get('commandStack'), [
+      { target: hydrated, values: { legende: withMarks(hydrated.legende, cle, marks) } }
+    ], 'model');
+  }
+
+  /** Whether the displayed view shows the legend box. */
+  isLegendShown(): boolean {
+    return this._legendBoxOfView() !== null;
+  }
+
+  /**
+   * Shows or hides the legend box in the displayed view. Edit mode: its
+   * place is saved in the graphics file of the view (`legende: { x, y
+   * }`), one undo step, `legend-change` and `changed` (scope
+   * `graphics`); it shows up right of the drawing, at its top (in an
+   * empty view: top left of the visible area), and the canvas scrolls
+   * to it if needed. Read-only mode: display only — never saved, no
+   * `changed`. A legend without items draws nothing, shown or not.
+   */
+  setLegendShown(shown: boolean): void {
+    this._legendModel('setLegendShown', false);
+
+    const vueId = this._currentVue!.id;
+    const view = this._built!.viewsByVueId.get(vueId);
+    const current = this._legendBoxOfView();
+
+    if (!!shown === (current !== null)) {
+      return;
+    }
+
+    const box = shown ? this._newLegendPlace() : null;
+
+    if (this._readOnly) {
+      this._legendDisplay.set(vueId, box);
+      this._renderLegendBox();
+      this._emitLegendChange();
+    } else {
+      swapLegend(this._viewer.get('commandStack'), [
+        { target: view, values: { uaLegendBox: box || undefined } }
+      ], 'graphics');
+    }
+
+    if (box) {
+      this._revealLegendBox();
+    }
+  }
+
+  /** The model, for a legend call; refused without one (or read-only). */
+  private _legendModel(call: string, change: boolean): HydratedModel {
+    if (!this._hydrated || !this._built || !this._currentVue) {
+      throw new LegendError('aucun-modele', `${ call } : aucun modèle chargé`);
+    }
+
+    if (change && this._readOnly) {
+      throw new LegendError('lecture-seule', `${ call } : impossible en lecture seule`);
+    }
+
+    return this._hydrated;
+  }
+
+  /** An element of the model by key, or a generic node of the view. */
+  private _legendTarget(call: string, target: LegendTarget): { cle?: ObjectKey, node?: any } {
+    if (typeof target === 'string') {
+      const objet = this._liveObject(target);
+
+      if (!objet || objet.source || objet.cible) {
+        throw new LegendError('element-inconnu',
+          `${ call } : « ${ target } » n'est pas un élément du modèle`);
+      }
+
+      return { cle: target };
+    }
+
+    const viewElementId = target && typeof target === 'object'
+      ? (target as { viewElementId?: unknown }).viewElementId
+      : undefined;
+
+    const shape = typeof viewElementId === 'string'
+      ? this._viewer.get('elementRegistry').find((element: any) =>
+        !element.labelTarget && !element.waypoints && element.businessObject &&
+        element.businessObject.hostGeneric &&
+        element.businessObject.hostNodeId === viewElementId)
+      : null;
+
+    if (!shape) {
+      throw new LegendError('element-inconnu',
+        `${ call } : ${ typeof viewElementId === 'string'
+          ? `« ${ viewElementId } » n'est pas un élément générique de la vue affichée`
+          : 'l\'élément doit être une clé, ou { viewElementId } d\'un élément générique' }`);
+    }
+
+    return { node: shape.businessObject };
+  }
+
+  /** The generic element nodes of every view of the model. */
+  private _genericNodes(): any[] {
+    const nodes: any[] = [];
+
+    const visit = (node: any) => {
+      if (node.hostNodeId !== undefined && node.hostGeneric) {
+        nodes.push(node);
+      }
+
+      for (const child of node.nodes || []) {
+        visit(child);
+      }
+    };
+
+    for (const view of (this._built ? this._built.viewsByVueId.values() : [])) {
+      for (const element of view.viewElements || []) {
+        if (element.hostConnexionId === undefined) {
+          visit(element);
+        }
+      }
+    }
+
+    return nodes;
+  }
+
+  /** The elements the model retains now (as `save()` writes them). */
+  private _retainedElements(): Set<ObjectKey> {
+    return new Set(this.save().modele.elements || []);
+  }
+
+  /** The items marking a drawn block, for its dots (null: none). */
+  private _legendOf(shape: any): LegendItem[] | null {
+    const businessObject = shape && shape.businessObject;
+    const legend = this._drawing && this._drawing.legende;
+
+    if (!businessObject || !legend || !legend.items.length ||
+        businessObject.hostNodeId === undefined) {
+      return null;
+    }
+
+    const ids = businessObject.hostGeneric
+      ? businessObject.uaLegende
+      : (businessObject.hostKey ? legend.elements?.[ businessObject.hostKey ] : undefined);
+
+    const marks = orderedMarks(ids, legend.items);
+
+    return marks.length
+      ? marks.map((id) => legend.items.find((item) => item.id === id)!)
+      : null;
+  }
+
+  /** The place of the legend box in the displayed view, or null. */
+  private _legendBoxOfView(): { x: number, y: number } | null {
+    if (!this._built || !this._currentVue) {
+      return null;
+    }
+
+    const vueId = this._currentVue.id;
+
+    if (this._legendDisplay.has(vueId)) {
+      return this._legendDisplay.get(vueId)!;
+    }
+
+    const view = this._built.viewsByVueId.get(vueId);
+
+    return (view && view.uaLegendBox) || null;
+  }
+
+  /**
+   * Where a legend box shown again goes: right of the drawing, at its
+   * top, so it covers nothing; in an empty view, the top left of the
+   * visible area.
+   */
+  private _newLegendPlace(): { x: number, y: number } {
+    const drawing = drawnBoundsOf(viewElementsOf(this._viewer));
+
+    if (drawing) {
+      return { x: drawing.x + drawing.width + LEGEND_GAP, y: drawing.y };
+    }
+
+    const viewbox = this._viewer.get('canvas').viewbox();
+    const margin = LEGEND_GAP / (viewbox.scale || 1);
+
+    return { x: Math.round(viewbox.x + margin), y: Math.round(viewbox.y + margin) };
+  }
+
+  /** Scrolls the canvas just enough for the legend box to be seen. */
+  private _revealLegendBox(): void {
+    const bounds = this._viewer.get('uaLegendBox', false)?.getBounds();
+
+    if (!bounds) {
+      return;
+    }
+
+    const canvas = this._viewer.get('canvas');
+    const viewbox = canvas.viewbox();
+    const margin = LEGEND_GAP / (viewbox.scale || 1);
+
+    // how far the visible area must move (diagram units) on each axis
+    const shift = (start: number, size: number, visible: number, length: number) => {
+      if (start + size + margin > visible + length) {
+        return Math.min(start - margin - visible, start + size + margin - (visible + length));
+      }
+
+      return start - margin < visible ? start - margin - visible : 0;
+    };
+
+    const dx = shift(bounds.x, bounds.width, viewbox.x, viewbox.width);
+    const dy = shift(bounds.y, bounds.height, viewbox.y, viewbox.height);
+
+    if (dx || dy) {
+      canvas.scroll({ dx: -dx * viewbox.scale, dy: -dy * viewbox.scale });
+    }
+  }
+
+  /** Draws the legend box of the displayed view (or takes it away). */
+  private _renderLegendBox(): void {
+    const legendBox = this._viewer.get('uaLegendBox', false);
+
+    if (!legendBox) {
+      return;
+    }
+
+    const vueId = this._currentVue ? this._currentVue.id : null;
+
+    legendBox.update({
+      items: (this._hydrated && this._hydrated.legende && this._hydrated.legende.items) || [],
+      box: this._legendBoxOfView(),
+      editable: !this._readOnly,
+      onMove: (box: { x: number, y: number }) => {
+        const view = vueId && this._built ? this._built.viewsByVueId.get(vueId) : null;
+
+        if (view && this._currentVue && this._currentVue.id === vueId) {
+          swapLegend(this._viewer.get('commandStack'), [
+            { target: view, values: { uaLegendBox: box } }
+          ], 'graphics');
+        }
+      }
+    });
+  }
+
+  /** Redraws the dots of the blocks of the view, and the box. */
+  private _redrawLegend(): void {
+    const registry = this._viewer.get('elementRegistry');
+    const graphicsFactory = this._viewer.get('graphicsFactory');
+
+    for (const element of registry.getAll()) {
+      const businessObject = element.businessObject;
+
+      if (!element.waypoints && !element.labelTarget && businessObject &&
+          businessObject.hostNodeId !== undefined &&
+          (businessObject.hostKey || businessObject.hostGeneric)) {
+        const gfx = registry.getGraphics(element);
+
+        if (gfx) {
+          graphicsFactory.update('shape', element, gfx);
+        }
+      }
+    }
+
+    this._renderLegendBox();
+  }
+
+  private _emitLegendChange(): void {
+    const event: LegendChangeEvent = {
+      items: this.getLegend(),
+      affichee: this.isLegendShown()
+    };
+
+    this._emit('legend-change', event);
+  }
+
+  /** The hue and text color a note is drawn with, or null (default). */
+  private _noteColorOf(shape: any): { fill: string, text: string } | null {
+    const hue = noteHueOf(shape?.businessObject?.uaNoteColor);
+
+    return hue ? { fill: hue, text: NOTE_TEXT_COLOR } : null;
+  }
+
   /**
    * Returns what the host writes: the model without `data`, the
    * graphics file, and the new relationships drawn on the diagram.
@@ -3005,7 +3567,45 @@ export class UrbanArchimateEditor {
         }
       },
       { separator: true },
-      this._alignMenuEntry()
+      this._alignMenuEntry(),
+      ...this._noteColorMenuEntries()
+    ];
+  }
+
+  /**
+   * « Couleur de la note »: when the selection holds notes, its submenu
+   * gives them a hue of the palette, or the default background (one
+   * undo step for all). Greyed out in read-only mode.
+   */
+  private _noteColorMenuEntries(): ContextMenuItem[] {
+    const notes = this._viewer.get('selection').get()
+      .filter((element: any) => !element.labelTarget && isNote(element));
+
+    if (!notes.length) {
+      return [];
+    }
+
+    const color = (id: string | null, label: string): ContextMenuEntry => ({
+      id: `note-color-${ id || 'default' }`,
+      label,
+      disabled: this._readOnly,
+      run: () => {
+        this._colorNotes(notes, id);
+      }
+    });
+
+    return [
+      { separator: true },
+      {
+        id: 'note-color',
+        label: 'Couleur de la note',
+        disabled: this._readOnly,
+        entries: [
+          color(null, 'Par défaut'),
+          { separator: true },
+          ...noteColors().map((entry) => color(entry.id, entry.libelle.fr))
+        ]
+      }
     ];
   }
 
@@ -3552,7 +4152,7 @@ export class UrbanArchimateEditor {
           shape = placeGeneric(context, center, node.generique!, options);
           report.generics++;
         } else if (node.kind === 'note') {
-          shape = placeNote(context, center, node.label, options);
+          shape = placeNote(context, center, node.label, options, node.couleur);
           report.notes++;
         } else {
           shape = placeFrame(context, center, node.label, options);
@@ -3868,6 +4468,22 @@ export class UrbanArchimateEditor {
     const saved = this.save();
     const kept = new Set(saved.modele.documents || []);
 
+    // read-only mode: the legend box the host shows or hides (display
+    // only, never saved) is in the exports as on the screen
+    for (const [ vueId, box ] of this._legendDisplay) {
+      const vueGraphics = saved.graphique.vues?.[ vueId ];
+
+      if (!vueGraphics) {
+        continue;
+      }
+
+      if (box) {
+        vueGraphics.legende = { ...box };
+      } else {
+        delete vueGraphics.legende;
+      }
+    }
+
     const model: HydratedModel = {
       ...hydrated,
       graphique: { ...hydrated.graphique, data: saved.graphique },
@@ -4043,6 +4659,25 @@ export function checkObjectsInError(cles: unknown): ObjectKey[] {
   }
 
   return [ ...cles ];
+}
+
+/** Space between the drawing (or the screen edge) and the legend box. */
+const LEGEND_GAP = 40;
+
+/** Whether two lists of ids are the same (absent: none). */
+function sameIds(a: string[] | undefined, b: string[] | undefined): boolean {
+  const left = a || [];
+  const right = b || [];
+
+  return left.length === right.length && left.every((id, index) => id === right[ index ]);
+}
+
+/** Whether a drawn element is a note (a view node of type Label). */
+function isNote(element: any): boolean {
+  const businessObject = element && element.businessObject;
+
+  return !!businessObject && businessObject.hostNodeId !== undefined &&
+    businessObject.type === 'Label';
 }
 
 /**

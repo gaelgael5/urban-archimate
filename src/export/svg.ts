@@ -18,7 +18,12 @@
  *   renaming makes the output valid XML and byte-stable.
  */
 
-import { boundsOf, viewElementsOf } from '../editor/drawing-bounds.ts';
+import {
+  boundsOf,
+  legendBoundsOf,
+  unionOf,
+  viewElementsOf
+} from '../editor/drawing-bounds.ts';
 import { EXPORT_END, EXPORT_START } from '../editor/label-highlight.ts';
 
 const SVG_NS = 'http://www.w3.org/2000/svg';
@@ -386,7 +391,9 @@ export function serializeDiagramSvg(
   }
 
   const empty = !elements.some((element: any) => categoryOf(element));
-  const frame = boundsOf(elements) || { x: 0, y: 0, width: 0, height: 0 };
+  // the legend box, when the view shows it, is part of the picture
+  const frame = unionOf(boundsOf(elements), legendBoundsOf(viewer)) ||
+    { x: 0, y: 0, width: 0, height: 0 };
 
   const x = frame.x - margin;
   const y = frame.y - margin;

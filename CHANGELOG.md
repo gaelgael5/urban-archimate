@@ -3,6 +3,46 @@
 Versionnage sémantique. Le paquet est publié sur PyPI
 (`pip install urban-archimate==x.y.z`) à chaque étiquette `vx.y.z`.
 
+## 0.17.0 — 16 décembre 2026
+
+- **Couleur de fond des notes** : `getNoteColors()` (palette fixe de
+  huit teintes claires : id stable, libellé fr/en, teinte),
+  `getNoteColor(noeudId)` et `setNoteColor(noeudId, couleur)` (`null`
+  revient au fond par défaut), sur l'élément et la façade ; sous-menu
+  « Couleur de la note » au clic droit. Enregistrée dans le graphique
+  (`vues.<vue>.noeuds.<noeud>.couleur`, l'id de la teinte) ; une note
+  par défaut n'a pas de clé. Texte sombre lisible dans les deux thèmes.
+  Une valeur inconnue est dessinée par défaut et gardée à
+  l'enregistrement. Annulable, gardée par le copier-coller, donnée par
+  l'événement `selection` (`couleur`). Exports SVG et PNG ; l'échange
+  Open Group écrit la teinte dans le style de la note (`fillColor`).
+  Refus : `NoteColorError` (exportée, avec un `code`).
+- **Légende du modèle** : `getLegend()` / `setLegend(items)` (items
+  ordonnés `{ id, libelle, couleur }`, couleur `#rrggbb`),
+  `getElementLegend(cible)` / `setElementLegend(cible, ids)` (par clé,
+  ou `{ viewElementId }` pour un élément générique),
+  `countLegendMarks(id)`, `isLegendShown()` / `setLegendShown(affiche)`,
+  événement `legend-change` (`{ items, affichee }`). Enregistrée dans le
+  modèle (`legende`, après les cultures ; `generique.legende` pour un
+  élément générique) ; le marquage vaut dans toutes les vues. Pastilles
+  de couleur en haut à gauche des éléments marqués (infobulle,
+  liseré, « +n » au-delà de 4) ; cartouche « Légende » par vue, montré
+  ou non, déplaçable en édition, place gardée dans le graphique
+  (`vues.<vue>.legende`). Retirer un item retire ses marquages ; un
+  marquage orphelin est ignoré puis nettoyé à l'enregistrement.
+  Annulable ; `changed` de portée `model` (items, marquages) ou
+  `graphics` (cartouche). Pastilles et cartouche ne sont pas des
+  éléments : ni sélection, ni lasso, ni copie, ni export d'échange ;
+  ils sont dans les exports SVG et PNG. En lecture seule, tout est
+  montré et `setLegendShown` ne fait qu'afficher. Libellés non
+  traduits ; relations non marquées. **Sans légende, rien ne change** :
+  mêmes octets à l'enregistrement. Refus : `LegendError` (exportée, avec
+  un `code`) ; deux items de même id dans un fichier :
+  `ModelValidationError` (`legende-item-en-double`).
+- **`changed` porte la portée de chaque commande** : un changement de
+  la légende émet `{ scope: 'model' }`, les autres commandes gardent
+  `{ scope: 'graphics' }` ; une étape qui touche les deux émet les deux.
+
 ## 0.16.0 — 15 décembre 2026
 
 - **Style des relations imposé par l'hôte** : `setRelationStyles(styles)`
