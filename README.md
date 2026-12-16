@@ -92,8 +92,9 @@ files.
   `{ id, libelle, couleur }` (`setLegend`); the host marks elements
   with them (`setElementLegend`, by key or `{ viewElementId }` for a
   generic element), in every view. Marked elements carry colored dots
-  with a tooltip; each view can show a movable "Légende" box
-  (`setLegendShown`, `legend-change` event). The item labels are given
+  with a tooltip; each view can show a movable "Légende" box, which
+  keeps its place when hidden then shown again (`setLegendShown`,
+  `legend-change` event). The item labels are given
   by the host and **not translated**. See the
   [contract](./docs/contract.md#model-legend).
 - Read-only mode, theme through CSS variables (`--ua-*`).
@@ -105,7 +106,7 @@ ships the built JS, the TypeScript types of the contract, the JSON
 Schema of the hydrated model and the license notices.
 
 ```bash
-pip install urban-archimate==0.17.0
+pip install urban-archimate==0.17.1
 ```
 
 ```python

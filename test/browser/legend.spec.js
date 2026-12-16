@@ -155,8 +155,8 @@ describe('légende du modèle (ticket 2095cf26)', () => {
     expect(JSON.stringify(editor.save())).toBe(JSON.stringify(saved));
   });
 
-  it('le cartouche : montré, déplacé, sa place dans save() ; les autres vues intactes (critère 2)', async () => {
-    const { events, legendBox, canvas } = await build();
+  it('le cartouche : montré, déplacé, caché puis remontré à sa place ; les autres vues intactes (critère 2)', async () => {
+    const { events, legendBox, canvas, commandStack } = await build();
 
     editor.setLegend([ ITEM_A, ITEM_ACME ]);
 
@@ -208,10 +208,40 @@ describe('légende du modèle (ticket 2095cf26)', () => {
     expect(editor.isLegendShown()).toBe(true);
     expect(legendBox.getBounds()).toMatchObject(moved);
 
-    // caché : plus rien dans le graphique
+    // caché : sa place reste dans le graphique, marquée masquée
+    events.length = 0;
     editor.setLegendShown(false);
-    expect(editor.save().graphique.vues[ 'VUE-1' ].legende).toBeUndefined();
+    expect(editor.isLegendShown()).toBe(false);
     expect(legendBox.getGraphics()).toBeNull();
+    expect(legendBox.getBounds()).toBeNull();
+    expect(editor.save().graphique.vues[ 'VUE-1' ].legende).toEqual({ ...moved, masquee: true });
+    expect(events.map((event) => event.type === 'changed' ? event.detail.scope : event.type))
+      .toEqual([ 'graphics', 'legend-change' ]);
+    expect(events[ 1 ].detail.affichee).toBe(false);
+
+    // relu caché : toujours caché, la place gardée
+    await editor.load(reloaded(editor.save()));
+    expect(editor.isLegendShown()).toBe(false);
+    expect(legendBox.getGraphics()).toBeNull();
+    expect(editor.save().graphique.vues[ 'VUE-1' ].legende).toEqual({ ...moved, masquee: true });
+
+    // réaffiché : il revient à sa place, sans la marque
+    editor.setLegendShown(true);
+    expect(editor.isLegendShown()).toBe(true);
+    expect(legendBox.getBounds()).toMatchObject(moved);
+    expect(editor.save().graphique.vues[ 'VUE-1' ].legende).toEqual(moved);
+
+    // chaque bascule est une étape : annuler le réaffichage le recache,
+    // annuler le masquage le remet à sa place
+    editor.setLegendShown(false);
+    commandStack.undo();
+    expect(editor.isLegendShown()).toBe(true);
+    expect(legendBox.getBounds()).toMatchObject(moved);
+    commandStack.undo();
+    expect(editor.isLegendShown()).toBe(false);
+    expect(editor.save().graphique.vues[ 'VUE-1' ].legende).toEqual({ ...moved, masquee: true });
+    commandStack.redo();
+    expect(editor.save().graphique.vues[ 'VUE-1' ].legende).toEqual(moved);
   });
 
   it('retirer un item retire ses marquages, compte donné avant (critère 3, piège 2)', async () => {
@@ -255,15 +285,19 @@ describe('légende du modèle (ticket 2095cf26)', () => {
     expect('legende' in first.modele).toBe(false);
     expect(Object.values(first.graphique.vues).some((vue) => 'legende' in vue)).toBe(false);
 
-    // montrer un cartouche vide puis le cacher, poser puis retirer une
-    // légende : rien ne reste
+    // poser puis retirer une légende : rien ne reste
     editor.setLegend([ ITEM_A ]);
     editor.setElementLegend('APP-CAT', [ 'a' ]);
-    editor.setLegendShown(true);
-    editor.setLegendShown(false);
     editor.setLegend([]);
 
     expect(JSON.stringify(editor.save())).toBe(JSON.stringify(first));
+
+    // une vue qui a montré le cartouche garde sa place, même caché ; les
+    // vues qui ne l'ont jamais montré n'ont toujours pas de clé
+    editor.setLegendShown(true);
+    editor.setLegendShown(false);
+    expect(editor.save().graphique.vues[ 'VUE-1' ].legende).toMatchObject({ masquee: true });
+    expect(editor.save().graphique.vues[ 'VUE-2' ]).not.toHaveProperty('legende');
 
     // avec légende : load(save()) puis save() rend les mêmes octets
     editor.setLegend([ ITEM_A, ITEM_ACME ]);
@@ -501,6 +535,16 @@ describe('légende du modèle (ticket 2095cf26)', () => {
 
     // l'export montre ce que l'écran montre
     expect((await editor.exportDiagram({ format: 'svg' })).content).toContain('>Légende<');
+
+    // caché puis remontré : à la même place, toujours sans enregistrement
+    const place = legendBox.getBounds();
+    editor.setLegendShown(false);
+    expect(editor.isLegendShown()).toBe(false);
+    expect(legendBox.getGraphics()).toBeNull();
+    expect((await editor.exportDiagram({ format: 'svg' })).content).not.toContain('>Légende<');
+    editor.setLegendShown(true);
+    expect(legendBox.getBounds()).toEqual(place);
+    expect(JSON.stringify(editor.save())).toBe(saved);
   });
 
   it('un élément générique porte ses marquages, copiés avec lui', async () => {

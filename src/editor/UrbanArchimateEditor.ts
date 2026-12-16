@@ -87,7 +87,7 @@ import type {
 import { OBJECT_KEY_PATTERN } from '../contract/types.ts';
 import type { RelationStyle } from '../contract/types.ts';
 import { checkRelationStyles, copyRelationStyles } from './relation-styles.ts';
-import type { LegendChangeEvent, LegendItem, LegendTarget, NoteColor } from '../contract/types.ts';
+import type { LegendChangeEvent, LegendItem, LegendPlace, LegendTarget, NoteColor } from '../contract/types.ts';
 import {
   isNoteColor,
   noteColors,
@@ -156,6 +156,7 @@ import {
   checkMarkIds,
   copyItems,
   LegendError,
+  legendPlace,
   orderedMarks,
   sameItems,
   withItems,
@@ -329,7 +330,7 @@ export class UrbanArchimateEditor {
    * Read-only mode: the legend box shown or hidden by the host, by
    * view (display only, never saved; see `setLegendShown`).
    */
-  private _legendDisplay = new Map<string, { x: number, y: number } | null>();
+  private _legendDisplay = new Map<string, LegendPlace>();
 
   /** What the commands since the last `changed` touched (its scopes). */
   private _changeScopes = new Set<string>();
@@ -2879,36 +2880,40 @@ export class UrbanArchimateEditor {
   /**
    * Shows or hides the legend box in the displayed view. Edit mode: its
    * place is saved in the graphics file of the view (`legende: { x, y
-   * }`), one undo step, `legend-change` and `changed` (scope
-   * `graphics`); it shows up right of the drawing, at its top (in an
-   * empty view: top left of the visible area), and the canvas scrolls
-   * to it if needed. Read-only mode: display only — never saved, no
-   * `changed`. A legend without items draws nothing, shown or not.
+   * }`; hidden, `masquee: true` is added and the place is kept), one
+   * undo step, `legend-change` and `changed` (scope `graphics`). Shown
+   * again, the box comes back to its place; shown for the first time,
+   * it goes right of the drawing, at its top (in an empty view: top
+   * left of the visible area). The canvas scrolls to it if needed.
+   * Read-only mode: display only — never saved, no `changed`. A legend
+   * without items draws nothing, shown or not.
    */
   setLegendShown(shown: boolean): void {
     this._legendModel('setLegendShown', false);
 
     const vueId = this._currentVue!.id;
     const view = this._built!.viewsByVueId.get(vueId);
-    const current = this._legendBoxOfView();
+    const place = this._legendPlaceOfView();
 
-    if (!!shown === (current !== null)) {
+    if (!!shown === (place !== null && !place.masquee)) {
       return;
     }
 
-    const box = shown ? this._newLegendPlace() : null;
+    const next: LegendPlace = shown
+      ? (place ? { x: place.x, y: place.y } : this._newLegendPlace())
+      : { x: place!.x, y: place!.y, masquee: true };
 
     if (this._readOnly) {
-      this._legendDisplay.set(vueId, box);
+      this._legendDisplay.set(vueId, next);
       this._renderLegendBox();
       this._emitLegendChange();
     } else {
       swapLegend(this._viewer.get('commandStack'), [
-        { target: view, values: { uaLegendBox: box || undefined } }
+        { target: view, values: { uaLegendBox: next } }
       ], 'graphics');
     }
 
-    if (box) {
+    if (shown) {
       this._revealLegendBox();
     }
   }
@@ -3011,8 +3016,11 @@ export class UrbanArchimateEditor {
       : null;
   }
 
-  /** The place of the legend box in the displayed view, or null. */
-  private _legendBoxOfView(): { x: number, y: number } | null {
+  /**
+   * The place of the legend box in the displayed view, shown or hidden
+   * (`masquee`), or null when the view never showed it.
+   */
+  private _legendPlaceOfView(): LegendPlace | null {
     if (!this._built || !this._currentVue) {
       return null;
     }
@@ -3026,6 +3034,13 @@ export class UrbanArchimateEditor {
     const view = this._built.viewsByVueId.get(vueId);
 
     return (view && view.uaLegendBox) || null;
+  }
+
+  /** The place of the legend box shown in the displayed view, or null. */
+  private _legendBoxOfView(): { x: number, y: number } | null {
+    const place = this._legendPlaceOfView();
+
+    return place && !place.masquee ? { x: place.x, y: place.y } : null;
   }
 
   /**
@@ -4470,17 +4485,11 @@ export class UrbanArchimateEditor {
 
     // read-only mode: the legend box the host shows or hides (display
     // only, never saved) is in the exports as on the screen
-    for (const [ vueId, box ] of this._legendDisplay) {
+    for (const [ vueId, place ] of this._legendDisplay) {
       const vueGraphics = saved.graphique.vues?.[ vueId ];
 
-      if (!vueGraphics) {
-        continue;
-      }
-
-      if (box) {
-        vueGraphics.legende = { ...box };
-      } else {
-        delete vueGraphics.legende;
+      if (vueGraphics) {
+        vueGraphics.legende = legendPlace(place);
       }
     }
 

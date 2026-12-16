@@ -12,6 +12,7 @@ import type { ArchimateModelIR } from '../rules/engine.ts';
 import { archimateIdOf, genericIdOf } from '../rules/engine.ts';
 
 import { resolveViewGeometry } from '../model/geometry.ts';
+import { legendPlace } from '../model/legend.ts';
 
 import type { Bounds, ConnectionEnds, ConnectionSides } from './connection-ends.ts';
 import { isAnchor, pointOnSide } from './connection-ends.ts';
@@ -205,9 +206,10 @@ function buildView(
     view.hostViewpoint = vue.point_de_vue;
   }
 
-  // the legend box shown in the view, at its place (ticket 2095cf26)
+  // the legend box of the view, at its place, shown or hidden
+  // (`masquee`: hidden, the place kept for when it is shown again)
   if (viewGraphics.legende) {
-    view.uaLegendBox = { x: viewGraphics.legende.x, y: viewGraphics.legende.y };
+    view.uaLegendBox = legendPlace(viewGraphics.legende);
   }
 
   const viewElements: any[] = [];
