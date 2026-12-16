@@ -55,6 +55,15 @@ export function dehydrateModel(model: HydratedModel): Model {
         [ culture, { ...libelles } ]));
   }
 
+  if (model.legende !== undefined) {
+    result.legende = { items: model.legende.items.map((item) => ({ ...item })) };
+
+    if (model.legende.elements !== undefined) {
+      result.legende.elements = Object.fromEntries(
+        Object.entries(model.legende.elements).map(([ cle, ids ]) => [ cle, [ ...ids ] ]));
+    }
+  }
+
   return result;
 }
 

@@ -191,6 +191,9 @@ function buildView(
 
   const geometry = resolveViewGeometry(vue, hydrated.graphique.data);
 
+  const viewGraphics = (hydrated.graphique.data.vues &&
+    hydrated.graphique.data.vues[ vue.id ]) || {};
+
   const view = track(moddle.create('archimate:View', {
     id: `v-${ vue.id }`,
     name: vue.nom || vue.id
@@ -200,6 +203,11 @@ function buildView(
 
   if (vue.point_de_vue) {
     view.hostViewpoint = vue.point_de_vue;
+  }
+
+  // the legend box shown in the view, at its place (ticket 2095cf26)
+  if (viewGraphics.legende) {
+    view.uaLegendBox = { x: viewGraphics.legende.x, y: viewGraphics.legende.y };
   }
 
   const viewElements: any[] = [];
@@ -251,6 +259,22 @@ function buildView(
         type: noeud.generique.type,
         archimate: noeud.generique.archimate
       };
+
+      // the legend items marking it (ticket 2095cf26), as read: an
+      // unknown item is ignored when drawn and dropped at save
+      if (Array.isArray(noeud.generique.legende)) {
+        node.uaLegende = [ ...noeud.generique.legende ];
+      }
+    } else if (noeud.note !== undefined) {
+      // background color of a note (ticket 9efd3582), kept as written:
+      // a value the palette does not know is drawn as the default one
+      // and saved back unchanged
+      const couleur = viewGraphics.noeuds && viewGraphics.noeuds[ noeud.id ] &&
+        viewGraphics.noeuds[ noeud.id ].couleur;
+
+      if (typeof couleur === 'string') {
+        node.uaNoteColor = couleur;
+      }
     }
 
     node.$parent = parent;
@@ -271,9 +295,7 @@ function buildView(
     collectNodes(node, nodeByDocumentId, vue.id);
   }
 
-  const connectionGeometries = (hydrated.graphique.data.vues &&
-    hydrated.graphique.data.vues[ vue.id ] &&
-    hydrated.graphique.data.vues[ vue.id ].connexions) || {};
+  const connectionGeometries = viewGraphics.connexions || {};
 
   for (const connexion of vue.connexions || []) {
     const sourceNode = nodeByDocumentId.get(connexion.de);

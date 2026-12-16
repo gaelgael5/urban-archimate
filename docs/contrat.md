@@ -48,7 +48,9 @@ vues:
   fournie par l'hôte comme les autres blocs.
 - Le **graphique** ne contient que le dessin : positions absolues ou
   relatives à un autre nœud (`relatif`/`dx`/`dy`), tailles (`l`/`h`),
-  ancres, coudes (`points`), position des textes (`libelle`).
+  ancres, coudes (`points`), position des textes (`libelle`), fond
+  d'une note (`couleur`, voir « Couleur des notes »), place du
+  cartouche de la légende (`legende`, voir « Légende du modèle »).
 - **Bouts de flèche placés à la main.** Quand on fait glisser le bout
   d'une flèche le long du côté d'un bloc (ou qu'on déplace son premier
   ou son dernier segment), le graphique de la connexion garde le côté
@@ -79,7 +81,9 @@ chaque entrée nomme l'élément en cause. Contrôles à la lecture :
 6. une relation posée sur un élément générique
    (`connexion-relation-generique`), ou un lien dessiné seulement qui
    touche une note ou un cadre (`connexion-generique-extremite`) — voir
-   « Éléments génériques (maquette) ».
+   « Éléments génériques (maquette) » ;
+7. deux items de la légende avec le même id
+   (`legende-item-en-double`) — voir « Légende du modèle ».
 
 ## Délégués (fonctions fournies par l'hôte)
 
@@ -177,6 +181,8 @@ L'élément personnalisé porte le même contrat que la façade
 | `getCultures()`, `setCultures(cultures)`, `getDisplayedCulture()`, `setDisplayedCulture(culture)`, `setLabel(culture, cle, texte)`, `getLabels(cle)`, `countLabels(culture)` | les cultures du modèle et les libellés par culture (voir « Cultures d'un modèle ») |
 | `setObjectsInError(cles)`, `getObjectsInError()` | les objets que l'hôte signale en erreur, dont le nom est dessiné en rouge (voir « Objets en erreur ») |
 | `setRelationStyles(styles)`, `getRelationStyles()` | le trait des relations imposé par l'hôte, par type de relation : motif, couleur, épaisseur (voir « Style des relations ») |
+| `getNoteColors()`, `getNoteColor(noeudId)`, `setNoteColor(noeudId, couleur)` | la couleur de fond d'une note, dans une palette fixe (voir « Couleur des notes ») |
+| `getLegend()`, `setLegend(items)`, `countLegendMarks(id)`, `getElementLegend(cible)`, `setElementLegend(cible, ids)`, `isLegendShown()`, `setLegendShown(affiche)` | la légende du modèle : ses items, les éléments qu'ils marquent, son cartouche par vue (voir « Légende du modèle ») |
 | `editor` (propriété) | la façade `UrbanArchimateEditor` sous-jacente |
 
 **Cadrer : `fit(options?)`.** Centre le dessin de la vue affichée sur
@@ -457,6 +463,7 @@ par la première vue, l'hôte passe la vue affichée (celle du dernier
 | `vue-changed` | quand la vue affichée change | `{ vueId }` |
 | `import-done` | à la fin d'un chargement | `{ warnings }` |
 | `culture-change` | au chargement, et quand les cultures ou la culture affichée changent | `{ cultures, culture_affichee }` |
+| `legend-change` | au chargement, au changement de vue, et quand la légende, un marquage ou l'affichage du cartouche changent (annulation comprise) | `{ items, affichee }` |
 | `copy` | quand une copie retient la sélection | `{ count }` |
 | `paste` | à la fin d'un collage | le compte rendu (`PasteReport`) |
 
@@ -680,6 +687,172 @@ interface RelationStyle {
   l'option `relationStyles` à la création. Le type `RelationStyle`
   est exporté avec les types publics.
 
+## Couleur des notes
+
+Une note peut prendre une **couleur de fond**, choisie dans une palette
+fixe de teintes claires. La couleur est portée par la note, dans sa
+vue : deux notes de la même vue peuvent avoir deux couleurs.
+
+```js
+diagramme.getNoteColors();
+// [ { id: 'yellow', libelle: { fr: 'Jaune', en: 'Yellow' }, couleur: '#FFF4B3' }, … ]
+diagramme.setNoteColor('N4', 'blue');   // id du nœud de la note, comme `viewElementId`
+diagramme.getNoteColor('N4');           // 'blue'
+diagramme.setNoteColor('N4', null);     // retour au fond par défaut
+```
+
+| id | fr | en | teinte |
+|---|---|---|---|
+| `yellow` | Jaune | Yellow | `#FFF4B3` |
+| `orange` | Orange | Orange | `#FFE0C2` |
+| `red` | Rouge | Red | `#FFD6D6` |
+| `pink` | Rose | Pink | `#F9D9EE` |
+| `purple` | Violet | Purple | `#E6DCF7` |
+| `blue` | Bleu | Blue | `#D6E8FA` |
+| `green` | Vert | Green | `#D8F0DA` |
+| `grey` | Gris | Grey | `#E7EAED` |
+
+- **Enregistrée dans le graphique** : `vues.<vue>.noeuds.<noeud>.couleur`
+  porte l'**id** de la teinte, jamais un code couleur, pour que la
+  palette puisse évoluer. Une note jamais colorée, ou remise « par
+  défaut », n'a pas de clé `couleur` : elle s'enregistre comme avant.
+- **Lisible** : le texte d'une note colorée est sombre (`#0D1C26`),
+  quel que soit le thème. Les teintes sont assez claires pour ce texte,
+  en thème clair comme en thème sombre. Le fond par défaut reste celui
+  du thème (`--ua-notation-note`).
+- **Une valeur inconnue** (écrite à la main, ou venue d'une version
+  plus récente) est dessinée avec le fond par défaut, et `save()` la
+  rend telle quelle. `getNoteColor` la rend aussi telle quelle.
+- **Annulation** : changer la couleur est une étape de l'historique
+  (Ctrl + Z, Ctrl + Y). Une couleur identique ne crée pas d'étape.
+  Événement : `changed` (`{ scope: 'graphics' }`), comme tout
+  changement du dessin.
+- **Sélection** : l'événement `selection` donne la couleur courante de
+  chaque note sélectionnée (`couleur`, `null` pour le fond par défaut).
+- **Clic droit** : avec des notes dans la sélection, le menu offre
+  « Couleur de la note » ; son sous-menu donne « Par défaut » et les
+  huit teintes. Toutes les notes sélectionnées changent en une étape.
+- **Copier-coller** garde la couleur de la note.
+- **Exports** : SVG et PNG dessinent la teinte. L'échange Open Group
+  garde la note avec sa teinte dans son style
+  (`<style><fillColor r g b /></style>`, après son `<label>`) ; une
+  valeur inconnue n'y écrit pas de style.
+- **Lecture seule** : la couleur est montrée, `setNoteColor` est refusé
+  et le menu est grisé.
+- **Erreurs** : un refus lève une `NoteColorError` (exportée par le
+  paquet) dont le `code` vaut `couleur-inconnue` (ni un id de la
+  palette, ni `null`), `note-inconnue` (pas une note de la vue
+  affichée), `lecture-seule` ou `aucun-modele`.
+
+## Légende du modèle
+
+Un modèle peut porter une **légende** : une liste ordonnée d'items
+`{ id, libelle, couleur }`. Chaque élément peut être marqué par un ou
+plusieurs items. Le marquage vaut dans **toutes les vues** où
+l'élément est dessiné. Chaque vue peut montrer un **cartouche
+« Légende »** qui liste les items.
+
+```js
+diagramme.setLegend([
+  { id: 'a', libelle: 'Groupe applicatif', couleur: '#2e7d32' },
+  { id: 'acme', libelle: 'Périmètre Acme', couleur: '#1565c0' }
+]);
+diagramme.setElementLegend('APP-LIBRAIRIE', [ 'a' ]);         // par clé
+diagramme.setElementLegend({ viewElementId: 'N7' }, [ 'acme' ]); // élément générique
+diagramme.getElementLegend('APP-LIBRAIRIE');                   // [ 'a' ]
+diagramme.countLegendMarks('a');      // éléments que le retrait de 'a' démarquerait
+diagramme.setLegendShown(true);       // cartouche dans la vue affichée
+diagramme.isLegendShown();            // true
+```
+
+**Format enregistré.** Dans le modèle, après les cultures :
+
+```yaml
+legende:
+  items:
+    - { id: a, libelle: Groupe applicatif, couleur: '#2e7d32' }
+    - { id: acme, libelle: Périmètre Acme, couleur: '#1565c0' }
+  elements:                 # par clé d'élément, les ids de ses items
+    APP-LIBRAIRIE: [ a ]
+vues:
+  - id: VUE-1
+    noeuds:
+      - { id: N7, generique: { type: application, archimate: ApplicationComponent, nom: Futur outil, legende: [ acme ] } }
+```
+
+et dans le graphique, la place du cartouche de chaque vue qui le
+montre (coin haut gauche) : `vues.<vue>.legende: { x, y }`.
+
+- **Le marquage est dans le modèle**, jamais dans les `data` de
+  l'objet. Un élément est désigné par sa clé ; un élément générique
+  (sans clé) par `{ viewElementId }`, l'id de son nœud dans la vue
+  affichée, et porte ses items dans `generique.legende`. Les relations
+  ne sont pas marquées.
+- **Sans légende, rien ne change** : un modèle sans items s'enregistre
+  au caractère près comme avant. `legende` n'est écrit que s'il y a au
+  moins un item ; `elements`, que s'il y a au moins un marquage. Les
+  clés de `elements` sont triées, et les ids d'un marquage suivent
+  l'ordre des items : `load(save())` puis `save()` rend les mêmes
+  octets.
+- **Pastilles** : un élément marqué porte de petites pastilles rondes
+  aux couleurs de ses items, en haut à gauche du bloc (le pictogramme
+  est en haut à droite, la marque « non traduit » en bas à gauche).
+  Jusqu'à 4 pastilles en carré ; au-delà, 3 pastilles puis « +n ».
+  Chaque pastille a un liseré (pour qu'une couleur claire reste
+  visible) et une infobulle avec le libellé de son item ; celle de
+  « +n » liste les items cachés.
+- **Cartouche** : il liste les items (pastille et libellé), sous le
+  titre « Légende ». Chaque vue le montre ou non, à sa propre place.
+  Montré, il se pose à droite du dessin, en haut (dans une vue vide :
+  en haut à gauche de la zone visible), et la vue défile pour qu'il
+  soit visible. En édition, il se déplace à la souris. Caché, sa place
+  n'est plus enregistrée. **Une légende sans items ne dessine pas de
+  cartouche**, même dans une vue qui le montre.
+- **Pas des éléments ArchiMate** : pastilles et cartouche ne sont ni
+  sélectionnables, ni pris par le lasso ou « Tout sélectionner », ni
+  copiés, ni comptés dans les exports, et le cartouche n'a pas de
+  grille de propriétés. Un clic sur le cartouche ne change pas la
+  sélection.
+- **Retirer un item retire ses marquages**, partout. `countLegendMarks(id)`
+  donne avant le nombre d'éléments qu'il marque (éléments retenus et
+  éléments génériques de toutes les vues), pour que l'hôte puisse
+  demander confirmation.
+- **Un marquage orphelin** — vers une clé qui n'est pas un élément
+  retenu (une relation, un élément retiré) ou vers un item absent —
+  est ignoré au dessin et retiré à l'enregistrement, sans erreur.
+- **Annulation** : changer les items, marquer un élément, montrer,
+  cacher ou déplacer le cartouche sont des étapes de l'historique
+  (Ctrl + Z). Un appel qui ne change rien n'émet rien.
+- **Événements** : `legend-change` (`{ items, affichee }` : les items,
+  et si la vue affichée montre le cartouche) à chaque changement, au
+  chargement et au changement de vue. Items et marquages émettent
+  `changed` (`{ scope: 'model' }`) ; montrer, cacher ou déplacer le
+  cartouche, `changed` (`{ scope: 'graphics' }`).
+- **Libellés** : les libellés des items ne sont **pas traduits** ;
+  l'hôte donne ceux qu'il veut voir. Le titre du cartouche est
+  « Légende ».
+- **Couleurs** : `#rrggbb` seulement. Un id vide ou en double, un
+  libellé vide, une couleur invalide refusent tout l'appel.
+- **Exports** : SVG et PNG montrent les pastilles et le cartouche de la
+  vue quand elle le montre, dans le cadre de l'image ; le cartouche est
+  dans la couche active du canvas, comme le reste du dessin (classe
+  `ua-legende`), pour un hôte qui y prend le SVG lui-même. L'échange
+  Open Group, Mermaid et PlantUML n'en gardent aucune trace.
+- **Lecture seule** : pastilles et cartouche sont montrés, rien n'est
+  modifiable. `setLegendShown` reste permis comme simple affichage :
+  rien n'est enregistré, pas de `changed`, seulement `legend-change` ;
+  les exports montrent ce que l'écran montre.
+- **Erreurs** : un refus lève une `LegendError` (exportée par le
+  paquet) dont le `code` vaut `legende-invalide` (pas un tableau, item
+  sans id ou sans libellé), `couleur-invalide`, `item-en-double`,
+  `item-inconnu` (`setElementLegend` avec un id hors de la légende),
+  `element-inconnu` (ni un élément du modèle, ni un élément générique
+  de la vue affichée), `lecture-seule` ou `aucun-modele`. Sans modèle,
+  `getLegend` rend `[]` et `isLegendShown` rend `false`.
+- **Façade** : les mêmes méthodes sur `UrbanArchimateEditor`. Les types
+  `LegendItem`, `ModelLegend`, `LegendTarget`, `LegendChangeEvent` et
+  `NoteColor` sont exportés avec les types publics.
+
 ## Éléments génériques (maquette)
 
 Un **élément générique** est une boîte typée rattachée à **aucun objet**
@@ -902,9 +1075,12 @@ attributs de base. Une valeur facultative vide n'est pas envoyée.
   `null` quand la sélection est vide), la liste complète `elements`
   (une entrée par élément sélectionné, dans l'ordre de la sélection,
   chacune avec `cle` — absente pour une note, un cadre ou un élément
-  générique —, `viewElementId`, `kind`, et `generique: true` pour un
-  élément générique ou un lien dessiné seulement), et `count`, le
-  nombre d'éléments sélectionnés (`elements.length`).
+  générique —, `viewElementId`, `kind`, `generique: true` pour un
+  élément générique ou un lien dessiné seulement, et `couleur` pour une
+  note : l'id de sa couleur, ou `null` pour le fond par défaut — voir
+  « Couleur des notes »), et `count`, le nombre d'éléments
+  sélectionnés (`elements.length`). Les champs du premier élément
+  comprennent aussi sa `couleur` quand c'est une note.
 - **Étiquettes des relations** : une connexion dont la relation a un
   nom l'affiche au milieu de la ligne ; pas de nom, pas d'étiquette.
   Le schéma d'un type de relation peut porter **`x-etiquettes`**, une

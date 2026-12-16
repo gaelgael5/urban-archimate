@@ -8,9 +8,10 @@
  *   colors, strokes, labels — read when the editor is created);
  * - same contract as the `UrbanArchimateEditor` facade: `delegates`,
  *   `loadModel`, `save`, `exportExchange`, view management, copy and
- *   paste, the cultures of the model, and the `changed` / `selection` /
- *   `vue-changed` / `import-done` / `culture-change` / `copy` / `paste`
- *   events (CustomEvent, payload in `detail`).
+ *   paste, the cultures of the model, the color of the notes, the
+ *   legend of the model, and the `changed` / `selection` /
+ *   `vue-changed` / `import-done` / `culture-change` / `legend-change` /
+ *   `copy` / `paste` events (CustomEvent, payload in `detail`).
  */
 
 import type {
@@ -20,7 +21,10 @@ import type {
   Delegates,
   DistributeOrientation,
   HydratedModel,
+  LegendItem,
+  LegendTarget,
   LoadOptions,
+  NoteColor,
   ObjectKey,
   ObjectMatch,
   PasteReport,
@@ -34,6 +38,7 @@ import {
   type FitOptions
 } from '../editor/UrbanArchimateEditor.ts';
 import { checkRelationStyles, copyRelationStyles } from '../editor/relation-styles.ts';
+import { noteColors } from '../model/note-colors.ts';
 import { COMPONENT_STYLES } from './styles.ts';
 
 import { loadHydratedModel, vueToOpen } from '../model/load.ts';
@@ -377,6 +382,64 @@ export class UrbanArchimateElement extends HTMLElement {
     this._editor?.setRelationStyles(this._relationStyles);
   }
 
+  // ---------------------------------------------------------------------------
+  // Background color of the notes (see `UrbanArchimateEditor`)
+  // ---------------------------------------------------------------------------
+
+  /** The palette of the notes: id, name in French and English, hue. */
+  getNoteColors(): NoteColor[] {
+    return noteColors();
+  }
+
+  /** The color of a note of the displayed view (null: the default one). */
+  getNoteColor(viewElementId: string): string | null {
+    return this._attachedEditor().getNoteColor(viewElementId);
+  }
+
+  /** Colors a note of the displayed view (null: the default background). */
+  setNoteColor(viewElementId: string, couleur: string | null): void {
+    this._attachedEditor().setNoteColor(viewElementId, couleur);
+  }
+
+  // ---------------------------------------------------------------------------
+  // Legend of the model (see `UrbanArchimateEditor`)
+  // ---------------------------------------------------------------------------
+
+  /** The items of the legend, in their order ([] without model or legend). */
+  getLegend(): LegendItem[] {
+    return this._editor ? this._editor.getLegend() : [];
+  }
+
+  /** Replaces the items of the legend; `legend-change` and `changed`. */
+  setLegend(items: LegendItem[]): void {
+    this._attachedEditor().setLegend(items);
+  }
+
+  /** How many elements an item marks (what taking it out unmarks). */
+  countLegendMarks(id: string): number {
+    return this._attachedEditor().countLegendMarks(id);
+  }
+
+  /** The items marking an element (key, or `{ viewElementId }` of a generic one). */
+  getElementLegend(target: LegendTarget): string[] {
+    return this._attachedEditor().getElementLegend(target);
+  }
+
+  /** Marks an element with items of the legend (`[]` unmarks it). */
+  setElementLegend(target: LegendTarget, ids: string[]): void {
+    this._attachedEditor().setElementLegend(target, ids);
+  }
+
+  /** Whether the displayed view shows the legend box. */
+  isLegendShown(): boolean {
+    return this._editor ? this._editor.isLegendShown() : false;
+  }
+
+  /** Shows or hides the legend box (read-only mode: display only). */
+  setLegendShown(shown: boolean): void {
+    this._attachedEditor().setLegendShown(shown);
+  }
+
   private _attachedEditor(): UrbanArchimateEditor {
     if (!this._editor) {
       throw new Error('composant non attaché au document');
@@ -553,6 +616,7 @@ export class UrbanArchimateElement extends HTMLElement {
     this._editor.on('vue.changed', (detail) => this._dispatch('vue-changed', detail));
     this._editor.on('import.done', (detail) => this._dispatch('import-done', detail));
     this._editor.on('culture-change', (detail) => this._dispatch('culture-change', detail));
+    this._editor.on('legend-change', (detail) => this._dispatch('legend-change', detail));
     this._editor.on('copy', (detail) => this._dispatch('copy', detail));
     this._editor.on('paste', (detail) => this._dispatch('paste', detail));
   }

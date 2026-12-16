@@ -32,6 +32,9 @@ export interface ClipNode {
   /** Drawn name of the element (to name it in messages), or the text. */
   label: string;
 
+  /** Background color of a note, as written (notes only). */
+  couleur?: string;
+
   /** Top-left corner, relative to the top-left corner of the group. */
   x: number;
   y: number;
@@ -348,6 +351,15 @@ export function clipOf(selected: any[], viewElements: any[]): Clip {
         archimate: businessObject.hostGeneric.archimate,
         nom: nameOf(businessObject)
       };
+
+      // a pasted generic element keeps its legend marks
+      if (Array.isArray(businessObject.uaLegende) && businessObject.uaLegende.length) {
+        node.generique.legende = [ ...businessObject.uaLegende ];
+      }
+    }
+
+    if (kind === 'note' && typeof businessObject.uaNoteColor === 'string') {
+      node.couleur = businessObject.uaNoteColor;
     }
 
     const parent = hostOf(shape);

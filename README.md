@@ -84,6 +84,18 @@ files.
   type (`setRelationStyles`): pattern, color, width; the arrowhead
   takes the color. In the image exports too, never saved. See the
   [contract](./docs/contract.md#relationship-style).
+- **Note colors**: a note takes a background from a palette of eight
+  light hues (`getNoteColors`, `setNoteColor`, right-click menu),
+  saved in the graphics by id, kept by copy-paste and the exports. See
+  the [contract](./docs/contract.md#note-colors).
+- **Model legend**: the model carries ordered items
+  `{ id, libelle, couleur }` (`setLegend`); the host marks elements
+  with them (`setElementLegend`, by key or `{ viewElementId }` for a
+  generic element), in every view. Marked elements carry colored dots
+  with a tooltip; each view can show a movable "Légende" box
+  (`setLegendShown`, `legend-change` event). The item labels are given
+  by the host and **not translated**. See the
+  [contract](./docs/contract.md#model-legend).
 - Read-only mode, theme through CSS variables (`--ua-*`).
 
 ## Install and use
@@ -93,7 +105,7 @@ ships the built JS, the TypeScript types of the contract, the JSON
 Schema of the hydrated model and the license notices.
 
 ```bash
-pip install urban-archimate==0.16.0
+pip install urban-archimate==0.17.0
 ```
 
 ```python

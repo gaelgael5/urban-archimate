@@ -81,6 +81,27 @@
         "propertyNames": { "$ref": "#/$defs/cle" },
         "additionalProperties": { "type": "string" }
       }
+    },
+    "legende": {
+      "description": "Légende du modèle : ses items, dans l'ordre, et les éléments qu'ils marquent. Un marquage vers une clé non retenue ou un item inconnu est ignoré à la lecture et retiré à l'enregistrement.",
+      "type": "object",
+      "properties": {
+        "items": {
+          "type": "array",
+          "items": { "$ref": "#/$defs/itemLegende" }
+        },
+        "elements": {
+          "description": "Par clé d'élément, les ids de ses items.",
+          "type": "object",
+          "propertyNames": { "$ref": "#/$defs/cle" },
+          "additionalProperties": {
+            "type": "array",
+            "items": { "type": "string", "minLength": 1 }
+          }
+        }
+      },
+      "required": [ "items" ],
+      "additionalProperties": false
     }
   },
   "required": [ "id", "regles", "graphique" ],
@@ -89,6 +110,16 @@
     "cle": {
       "type": "string",
       "pattern": "^[A-Z0-9][A-Z0-9-]*$"
+    },
+    "itemLegende": {
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1 },
+        "libelle": { "type": "string", "minLength": 1 },
+        "couleur": { "type": "string", "pattern": "^#[0-9A-Fa-f]{6}$" }
+      },
+      "required": [ "id", "libelle", "couleur" ],
+      "additionalProperties": false
     },
     "culture": {
       "description": "Code de culture BCP 47 : une langue de 2 ou 3 lettres, puis des sous-étiquettes (en-GB, de, pt-BR, zh-Hant-TW, es-419).",
@@ -213,7 +244,12 @@
       "properties": {
         "type": { "type": "string", "minLength": 1 },
         "archimate": { "type": "string", "minLength": 1 },
-        "nom": { "type": "string" }
+        "nom": { "type": "string" },
+        "legende": {
+          "description": "Items de la légende (ids de `legende.items` du modèle) qui marquent un élément générique. Éléments seulement : sur un lien, ignoré.",
+          "type": "array",
+          "items": { "type": "string", "minLength": 1 }
+        }
       },
       "required": [ "type", "archimate" ],
       "additionalProperties": false
@@ -254,6 +290,16 @@
         "connexions": {
           "type": "object",
           "additionalProperties": { "$ref": "#/$defs/geometrieConnexion" }
+        },
+        "legende": {
+          "description": "Cartouche « Légende » de la vue, affiché à cette place (coin haut gauche). Absent : pas de cartouche dans la vue.",
+          "type": "object",
+          "properties": {
+            "x": { "type": "number" },
+            "y": { "type": "number" }
+          },
+          "required": [ "x", "y" ],
+          "additionalProperties": false
         }
       },
       "additionalProperties": false
@@ -267,7 +313,11 @@
         "dx": { "type": "number" },
         "dy": { "type": "number" },
         "l": { "type": "number", "exclusiveMinimum": 0 },
-        "h": { "type": "number", "exclusiveMinimum": 0 }
+        "h": { "type": "number", "exclusiveMinimum": 0 },
+        "couleur": {
+          "description": "Fond d'une note : un id de la palette (yellow, orange, red, pink, purple, blue, green, grey). Absent : le fond par défaut. Une valeur inconnue est dessinée par défaut et réécrite telle quelle.",
+          "type": "string"
+        }
       },
       "additionalProperties": false,
       "allOf": [

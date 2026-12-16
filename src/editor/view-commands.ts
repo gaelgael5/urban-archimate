@@ -17,6 +17,13 @@ export const GROUP_COMMAND = 'urban.group';
 /** Command that sets fields in place and restores them on undo. */
 export const SWAP_COMMAND = 'urban.swap';
 
+/**
+ * The same, for the legend (ticket 2095cf26): its items, the marks of
+ * an element, the box of a view. Its own name lets the editor tell
+ * what changed (`scope`: the model, or the graphics of the view).
+ */
+export const LEGEND_COMMAND = 'urban.legend';
+
 /** Fields to set on one object; `undefined` removes the field. */
 export interface SwapChange {
   target: any;
@@ -25,6 +32,9 @@ export interface SwapChange {
 
 interface SwapContext {
   changes: SwapChange[];
+
+  /** What a legend change touches: 'model' or 'graphics'. */
+  scope?: string;
 
   /** Drawn elements to redraw after the change (and after its undo). */
   elements: any[];
@@ -48,7 +58,7 @@ export function registerViewCommands(commandStack: any): void {
     preExecute: (context: { run: () => void }) => context.run()
   });
 
-  commandStack.register(SWAP_COMMAND, {
+  const swap = {
     execute(context: SwapContext) {
       context.previous = context.changes.map(({ target, values }) =>
         Object.fromEntries(Object.keys(values).map((field) => [ field, target[ field ] ])));
@@ -67,7 +77,10 @@ export function registerViewCommands(commandStack: any): void {
 
       return context.elements;
     }
-  });
+  };
+
+  commandStack.register(SWAP_COMMAND, swap);
+  commandStack.register(LEGEND_COMMAND, swap);
 }
 
 /** Runs `run` as one undo step (its nested commands are grouped). */
@@ -78,4 +91,12 @@ export function runGrouped(commandStack: any, run: () => void): void {
 /** Sets the fields in place, as one undo step, and redraws `elements`. */
 export function swapFields(commandStack: any, changes: SwapChange[], elements: any[]): void {
   commandStack.execute(SWAP_COMMAND, { changes, elements });
+}
+
+/**
+ * Changes the legend in place, as one undo step; the editor redraws
+ * the dots and the box after it (and after its undo).
+ */
+export function swapLegend(commandStack: any, changes: SwapChange[], scope: 'model' | 'graphics'): void {
+  commandStack.execute(LEGEND_COMMAND, { changes, elements: [], scope });
 }

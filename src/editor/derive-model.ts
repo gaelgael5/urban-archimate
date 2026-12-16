@@ -17,6 +17,7 @@ import type {
 } from '../contract/types.ts';
 
 import { savedCultureKeys } from '../model/cultures.ts';
+import { orderedMarks, savedLegend } from '../model/legend.ts';
 
 /** Snapshot of the retained keys as loaded (before any editing). */
 export interface LoadSnapshot {
@@ -69,7 +70,8 @@ interface DerivedViews {
 /** The document form of a generic element or link: name from its concept. */
 function genericOf(
     generic: { type: string, archimate: string },
-    concept: any
+    concept: any,
+    marks: string[] = []
 ): Generic {
 
   const result: Generic = { type: generic.type, archimate: generic.archimate };
@@ -77,6 +79,11 @@ function genericOf(
 
   if (nom) {
     result.nom = nom;
+  }
+
+  // the legend items marking a generic element (ticket 2095cf26)
+  if (marks.length) {
+    result.legende = marks;
   }
 
   return result;
@@ -91,6 +98,10 @@ export function deriveViews(
   const vues: ModelView[] = [];
   const placedElements = new Set<string>();
   const placedRelationships = new Set<string>();
+
+  // the items of the legend: a generic element keeps the marks of
+  // known items only
+  const items = (hydrated.legende && hydrated.legende.items) || [];
 
   for (const vueSource of hydrated.vues || []) {
     const view = viewsByVueId.get(vueSource.id);
@@ -115,7 +126,8 @@ export function deriveViews(
         noeud.element = bo.hostKey;
         placedElements.add(bo.hostKey);
       } else if (bo.hostGeneric) {
-        noeud.generique = genericOf(bo.hostGeneric, bo.elementRef);
+        noeud.generique = genericOf(bo.hostGeneric, bo.elementRef,
+          orderedMarks(bo.uaLegende, items));
       } else if (bo.type === 'Container') {
         noeud.cadre = bo.label || '';
       } else {
@@ -249,6 +261,15 @@ export function deriveModel(
   // the cultures (ticket 131fe275): written after the views, without
   // the labels of an object no longer in the model
   Object.assign(model, savedCultureKeys(hydrated, retained));
+
+  // the legend (ticket 2095cf26), after the cultures: absent without
+  // items, with the marks of the retained elements only (never of a
+  // relationship, never of an element no longer in the model)
+  const legende = savedLegend(hydrated.legende, new Set(elements));
+
+  if (legende) {
+    model.legende = legende;
+  }
 
   return model;
 }

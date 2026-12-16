@@ -20,6 +20,10 @@ export { validateHydratedModel } from './model/validate.ts';
 export { ModelValidationError } from './model/errors.ts';
 export { CultureError } from './model/cultures.ts';
 export type { CultureErrorCode } from './model/cultures.ts';
+export { LegendError } from './model/legend.ts';
+export type { LegendErrorCode } from './model/legend.ts';
+export { NoteColorError } from './model/note-colors.ts';
+export type { NoteColorErrorCode } from './model/note-colors.ts';
 
 export {
   UrbanArchimateElement,
