@@ -613,9 +613,10 @@ export interface Delegates {
   /**
    * Hands the whole connect gesture to the host: called with the two
    * object keys, it returns the relations to place (existing or new,
-   * full data) — the component opens no internal panel. `null`, or an
-   * empty list, cancels the gesture. When this delegate is provided,
-   * `allowedRelations` is not consulted for the gesture.
+   * full data), or a link drawn only (`generique`) — the component
+   * opens no internal panel. `null`, or an empty list, cancels the
+   * gesture. When this delegate is provided, `allowedRelations` is not
+   * consulted for the gesture.
    */
   connect?: (
     cleSource: ObjectKey,
@@ -784,7 +785,12 @@ export interface CopyEvent {
   count: number;
 }
 
-/** What the host returns when a connect gesture is delegated to it. */
+/**
+ * What the host returns when a connect gesture is delegated to it:
+ * EITHER relations (`relations`, not empty) OR a link drawn only
+ * (`generique`). Both: nothing is placed and a warning goes to the
+ * console; an empty `relations` without `generique` cancels.
+ */
 export interface ConnectResult {
 
   /**
@@ -793,7 +799,19 @@ export interface ConnectResult {
    * `SaveResult.nouvellesRelations`). Placed in the direction their
    * own `source` / `cible` give, whatever the gesture was.
    */
-  relations: HydratedRef<CartographyObject>[];
+  relations?: HydratedRef<CartographyObject>[];
+
+  /**
+   * A link drawn only (mock-up), in place of relations: the type of
+   * the host, the ArchiMate relationship type, and an optional label
+   * (`nom`). Drawn from the source to the target of the gesture, like
+   * the links of the generic elements; saved in the view
+   * (`connexions[].generique`), never in `nouvellesRelations`. Its
+   * ArchiMate type must be allowed from the source to the target,
+   * otherwise nothing is placed and the component shows its error.
+   * Refused for « Associer à une relation » (warning, nothing placed).
+   */
+  generique?: Generic;
 
   /** Schemas of relation types the component does not know yet. */
   schemasType?: HydratedRef<TypeSchema>[];

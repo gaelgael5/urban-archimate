@@ -25,7 +25,9 @@ de ces objets. Il ne touche jamais au disque : c'est l'hôte qui lit et
   de sa cartographie ; on pose par glisser-déposer ou par clic.
 - **Règles de relation venant de l'hôte** : une liaison interdite est
   refusée ; l'hôte peut aussi prendre tout le geste de liaison en
-  charge.
+  charge, et rendre des relations ou un lien dessiné seulement
+  (maquette, `ConnectResult.generique`). Voir le
+  [contrat](./docs/contrat.md#délégués-fonctions-fournies-par-lhôte).
 - **Grille de propriétés** pilotée par le schéma du type (ou masquée,
   pour que l'hôte branche la sienne).
 - **Plusieurs vues** par modèle, avec des onglets ; **étiquettes des
@@ -113,7 +115,7 @@ embarque le JS construit, les types TypeScript du contrat, le JSON
 Schema du modèle hydraté et les notices de licence.
 
 ```bash
-pip install urban-archimate==0.17.1
+pip install urban-archimate==0.18.0
 ```
 
 ```python
@@ -127,7 +129,8 @@ urban_archimate.mount(app, "/api/archimate")   # FastAPI / Starlette
 <script type="module">
   const editeur = document.querySelector('urban-archimate');
   // connect (facultatif) prend tout le geste de liaison : l'hôte rend
-  // les relations à poser, le composant n'ouvre aucun panneau interne
+  // les relations à poser, ou un lien dessiné seulement ({ generique }),
+  // le composant n'ouvre aucun panneau interne
   editeur.delegates = { toolbox, drop, allowedRelations, connect };
   editeur.addEventListener('changed', (e) => { /* marquer « modifié » */ });
   editeur.addEventListener('selection', (e) => { /* e.detail.elements */ });

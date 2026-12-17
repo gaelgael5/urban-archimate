@@ -56,6 +56,11 @@ declare module '*lib/util/ModelUtil.js' {
   export const FULL_ELEMENT_MAP: Map<string, unknown>;
 }
 
+declare module '*lib/util/RelationshipUtil.js' {
+  /** The ArchiMate relationship types allowed from one element type to another. */
+  export function getRelationshipsAllowed(sourceType: string, targetType: string): string[];
+}
+
 declare module '*lib/util/ColorUtil.js' {
   /** The notation palette for a configuration (missing entries take their default). */
   export function notationPalette(config?: Record<string, string>): Record<string, string>;

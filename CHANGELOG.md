@@ -3,6 +3,28 @@
 Versionnage sémantique. Le paquet est publié sur PyPI
 (`pip install urban-archimate==x.y.z`) à chaque étiquette `vx.y.z`.
 
+## 0.18.0 — 17 décembre 2026
+
+- **Le délégué `connect` peut rendre un lien dessiné seulement**
+  (maquette) : `ConnectResult.generique: { type, archimate, nom? }` à
+  la place de `relations`. Le composant trace le lien entre les deux
+  objets, dans le sens du geste, comme les liens des éléments
+  génériques : même dessin, sélectionné, une étape d'annulation,
+  enregistré dans la vue (`connexions[].generique`), jamais dans
+  `nouvellesRelations`. Le type ArchiMate doit être une relation
+  permise de la source vers la cible par la notation ; sinon rien
+  n'est posé et la boîte à outils affiche le message. Exactement un
+  des deux champs : `relations` et `generique` ensemble, ou un résultat
+  sans l'un ni l'autre (`{}`), n'ont aucun effet et écrivent un
+  avertissement dans la console ; `null` et `relations: []` annulent
+  toujours sans rien dire. « Associer à une relation » ignore un
+  `generique` (avertissement). Type : `ConnectResult.relations` devient
+  facultatif.
+- **Correctif** : le message d'erreur d'un geste délégué à `connect`
+  (relation dont une extrémité n'est pas dans la vue, par exemple)
+  était aussitôt effacé par la fin de l'attente ; il reste maintenant
+  affiché.
+
 ## 0.17.1 — 16 décembre 2026
 
 - **Le cartouche de légende caché garde sa place.** Caché par
