@@ -118,8 +118,9 @@ interface Delegates {
   property grid). If it returns none, the connection is refused with a
   message naming both objects.
 - **`connect`** (optional): takes over the whole connect gesture
-  instead of `allowedRelations`; see "Relationship creation delegated
-  to the host" below.
+  instead of `allowedRelations` — relationships, or a link drawn only
+  (`generique`); see "Relationship creation delegated to the host"
+  below.
 - **`search`** (optional): takes over the result of `search(texte)`,
   to filter on what the component does not know (the properties of
   the objects, those of related objects); see "Search delegated to the
@@ -1206,6 +1207,36 @@ attributes. An empty optional value is not sent.
   out in `SaveResult.nouvellesRelations`; an existing one never does.
   Without this delegate, the previous behavior stays
   (`allowedRelations` then the internal panel).
+
+  **Link drawn only (mock-up)**: instead of `relations`, the host can
+  return `generique: { type, archimate, nom? }` — its link type, the
+  ArchiMate relationship type and an optional label. The component
+  then draws a link drawn only between the two objects, **in the
+  direction of the gesture**, like the links of the generic elements:
+  same drawing, selected, one undo step, saved in the view
+  (`connexions[]: { id, de, vers, generique }`), never in
+  `nouvellesRelations`, exported as a relationship of its type
+  (Mermaid, PlantUML). `schemasType` and `regles` are taken in as for
+  relationships.
+
+  ```js
+  connect: async (cleSource, cleCible) =>
+    ({ generique: { type: 'flux', archimate: 'Flow', nom: 'Envoie le panier' } })
+  ```
+
+  - **Exactly one of the two**: a non-empty `relations`, or
+    `generique`. Both: nothing is placed and a warning is written to
+    the console. Neither (`{}`): the same. `null` or `relations: []`
+    without `generique` still cancel silently.
+  - **ArchiMate type checked**: it must be a relationship the ArchiMate
+    notation allows from the source to the target of the gesture (the
+    same table the component applies to its connections). Otherwise
+    nothing is placed and the toolbox message says so
+    (`aucune relation « Access » n'est autorisée entre « A » et « B »`).
+    A `generique` without `type` or `archimate` is refused the same way.
+  - **"Associer à une relation"** (on a link drawn only) expects
+    relationships: a `generique` is ignored there, with a warning, and
+    the link stays as it is.
 - **Accordion toolbox**: the component's `toolbox-accordeon` attribute
   (the editor's `toolboxAccordeon` option) collapses every group when
   a model is loaded and keeps at most one open at a time — opening one

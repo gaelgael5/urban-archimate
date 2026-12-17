@@ -10,6 +10,7 @@ import ReplacePreviewModule from '../../lib/features/replace-preview/index.js';
 import LassoToolModule from 'diagram-js/lib/features/lasso-tool/index.js';
 
 import { isMac } from 'diagram-js/lib/util/Mouse.js';
+import { getRelationshipsAllowed } from '../../lib/util/RelationshipUtil.js';
 
 import EditingModule from './editing-module.ts';
 import ImportCropModule from './import-crop-module.ts';
@@ -67,6 +68,7 @@ import {
 
 import type {
   CartographyObject,
+  ConnectResult,
   CultureCode,
   Delegates,
   NewView,
@@ -1652,7 +1654,7 @@ export class UrbanArchimateEditor {
 
     // the host can take the whole gesture: no internal panel at all
     if (this._delegates.connect) {
-      return this._connectViaDelegate(cleSource, cleCible, replacing);
+      return this._connectViaDelegate(sourceShape, targetShape, replacing);
     }
 
     if (!this._delegates.allowedRelations) {
@@ -1858,19 +1860,57 @@ export class UrbanArchimateEditor {
    * Connect gesture handed to the host: it returns the relations to
    * place (existing or new), the component places each one in the
    * direction its own source / cible give, without opening any panel.
+   * It can return a link drawn only instead (`generique`): drawn from
+   * the source to the target of the gesture, when its ArchiMate type is
+   * allowed between the two ends.
    */
   private async _connectViaDelegate(
-      cleSource: string,
-      cleCible: string,
+      sourceShape: any,
+      targetShape: any,
       replacing: any
   ): Promise<void> {
+
+    const cleSource: string = sourceShape.businessObject.hostKey;
+    const cleCible: string = targetShape.businessObject.hostKey;
+
+    let failure: string | null = null;
 
     this._toolbox?.setBusy(true);
 
     try {
       const result = await this._delegates.connect!(cleSource, cleCible);
 
-      if (!result || !result.relations || !result.relations.length) {
+      if (!result) {
+        return; // the host cancelled: nothing placed, no event
+      }
+
+      const relations = Array.isArray(result.relations) ? result.relations : [];
+
+      if (result.generique !== undefined && result.generique !== null) {
+        if (relations.length) {
+          console.warn('urban-archimate : le délégué connect a rendu à la fois des ' +
+            'relations et un lien dessiné seulement (generique) : rien n\'est posé');
+          return;
+        }
+
+        if (replacing) {
+          console.warn('urban-archimate : « Associer à une relation » attend des ' +
+            'relations, le délégué connect a rendu un lien dessiné seulement : rien n\'est posé');
+          return;
+        }
+
+        this._absorbConnectTypes(result);
+        this._drawDelegatedLink(sourceShape, targetShape, result.generique);
+        this._toolbox?.clearError();
+        return;
+      }
+
+      if (!relations.length) {
+        if (!Array.isArray(result.relations)) {
+          console.warn('urban-archimate : le délégué connect n\'a rendu ni relations ' +
+            'ni lien dessiné seulement (generique) : rien n\'est posé');
+        }
+
         return; // the host cancelled: nothing placed, no event
       }
 
@@ -1879,7 +1919,7 @@ export class UrbanArchimateEditor {
 
       // everything is checked before the first change: the placing
       // below is one undo step and cannot stop half way
-      for (const ref of result.relations) {
+      for (const ref of relations) {
         const objet = ref.data;
 
         if (!objet || !objet.cle || !objet.source || !objet.cible) {
@@ -1902,23 +1942,7 @@ export class UrbanArchimateEditor {
           'le lien dessiné a changé pendant le choix : association abandonnée');
       }
 
-      // relation types the component does not know yet
-      for (const schema of result.schemasType || []) {
-        const types = this._hydrated!.types || (this._hydrated!.types = []);
-
-        if (!types.some((type) => type.chemin === schema.chemin)) {
-          types.push(schema);
-        }
-      }
-
-      for (const bloc of result.regles || []) {
-        const rules = this._hydrated!.regles.data;
-        const blocks = rules.relationships || (rules.relationships = []);
-
-        if (bloc.type && !blocks.some((autre) => autre.type === bloc.type)) {
-          blocks.push(bloc);
-        }
-      }
+      this._absorbConnectTypes(result);
 
       runGrouped(this._viewer.get('commandStack'), () => {
 
@@ -1932,7 +1956,7 @@ export class UrbanArchimateEditor {
           this._viewer.get('modeling').removeConnection(replacing);
         }
 
-        for (const ref of result.relations) {
+        for (const ref of relations) {
           const objet = ref.data;
 
           // a relation already placed between these nodes is not duplicated
@@ -1980,10 +2004,70 @@ export class UrbanArchimateEditor {
 
       this._toolbox?.clearError();
     } catch (error) {
-      this._toolbox?.showError(String((error as Error).message || error));
+      failure = String((error as Error).message || error);
     } finally {
+      // the busy state clears the status line: the message comes after
       this._toolbox?.setBusy(false);
+
+      if (failure !== null) {
+        this._toolbox?.showError(failure);
+      }
     }
+  }
+
+  /** Relation types (schemas, rule blocks) the component does not know yet. */
+  private _absorbConnectTypes(result: ConnectResult): void {
+    for (const schema of result.schemasType || []) {
+      const types = this._hydrated!.types || (this._hydrated!.types = []);
+
+      if (!types.some((type) => type.chemin === schema.chemin)) {
+        types.push(schema);
+      }
+    }
+
+    for (const bloc of result.regles || []) {
+      const rules = this._hydrated!.regles.data;
+      const blocks = rules.relationships || (rules.relationships = []);
+
+      if (bloc.type && !blocks.some((autre) => autre.type === bloc.type)) {
+        blocks.push(bloc);
+      }
+    }
+  }
+
+  /**
+   * The link drawn only the connect delegate returned: checked (a host
+   * type, an ArchiMate relationship allowed from the source to the
+   * target of the gesture), then drawn like the links of the generic
+   * elements — one undo step, selected, never in the new relations.
+   */
+  private _drawDelegatedLink(sourceShape: any, targetShape: any, generique: Generic): void {
+    if (!generique || typeof generique !== 'object' ||
+        typeof generique.type !== 'string' || !generique.type ||
+        typeof generique.archimate !== 'string' || !generique.archimate ||
+        (generique.nom !== undefined && typeof generique.nom !== 'string')) {
+      throw new PlacementError('le délégué connect a rendu un lien dessiné seulement ' +
+        'sans type de l\'hôte ou sans type ArchiMate');
+    }
+
+    if (!this._viewElementOf(sourceShape.businessObject.hostNodeId, false) ||
+        !this._viewElementOf(targetShape.businessObject.hostNodeId, false)) {
+      throw new PlacementError(
+        'un des deux objets a quitté la vue pendant le choix : lien abandonné');
+    }
+
+    if (!getRelationshipsAllowed(sourceShape.type, targetShape.type)
+      .includes(generique.archimate)) {
+      throw new PlacementError(
+        `aucune relation « ${ generique.archimate } » n'est autorisée entre ` +
+        `« ${ this._nameOfShape(sourceShape) } » et « ${ this._nameOfShape(targetShape) } »`);
+    }
+
+    this._drawGenericLink(sourceShape, targetShape, {
+      type: generique.type,
+      archimate: generique.archimate,
+      ...(generique.nom ? { nom: generique.nom } : {})
+    });
   }
 
   private _addNewRelation(

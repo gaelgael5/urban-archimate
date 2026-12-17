@@ -24,7 +24,10 @@ files.
 - **Toolbox provided by the host**, filled with the real objects of
   its cartography; drag and drop or click to place.
 - **Relationship rules from the host**: a forbidden connection is
-  refused; the host can take over the whole connect gesture.
+  refused; the host can take over the whole connect gesture, and
+  return either relationships or a link drawn only (mock-up,
+  `ConnectResult.generique`). See the
+  [contract](./docs/contract.md#delegates-functions-provided-by-the-host).
 - **Property grid** driven by the type schema (or hidden, so the host
   plugs in its own).
 - **Several views** per model, with tabs; configurable **labels on
@@ -106,7 +109,7 @@ ships the built JS, the TypeScript types of the contract, the JSON
 Schema of the hydrated model and the license notices.
 
 ```bash
-pip install urban-archimate==0.17.1
+pip install urban-archimate==0.18.0
 ```
 
 ```python
@@ -120,7 +123,8 @@ urban_archimate.mount(app, "/api/archimate")   # FastAPI / Starlette
 <script type="module">
   const editor = document.querySelector('urban-archimate');
   // connect (optional) takes the whole connect gesture: the host returns
-  // the relationships to place, the component opens no internal panel
+  // the relationships to place, or a link drawn only ({ generique }),
+  // the component opens no internal panel
   editor.delegates = { toolbox, drop, allowedRelations, connect };
   editor.addEventListener('changed', (e) => { /* mark as modified */ });
   editor.addEventListener('selection', (e) => { /* e.detail.elements */ });

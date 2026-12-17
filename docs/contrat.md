@@ -114,7 +114,8 @@ interface Delegates {
   grille de propriétés). S'il n'en rend aucun, la liaison est refusée
   avec un message nommant les deux objets.
 - **`connect`** (facultatif) : prend tout le geste de liaison en
-  charge à la place d'`allowedRelations` ; voir « Création de relation
+  charge à la place d'`allowedRelations` — des relations, ou un lien
+  dessiné seulement (`generique`) ; voir « Création de relation
   déléguée à l'hôte » plus bas.
 - **`search`** (facultatif) : reprend le résultat de `search(texte)`,
   pour filtrer sur ce que le composant ne connaît pas (les propriétés
@@ -1238,6 +1239,36 @@ attributs de base. Une valeur facultative vide n'est pas envoyée.
   `SaveResult.nouvellesRelations` ; une relation existante jamais.
   Sans ce délégué, le comportement actuel reste (`allowedRelations`
   puis panneau interne).
+
+  **Lien dessiné seulement (maquette)** : à la place de `relations`,
+  l'hôte peut rendre `generique: { type, archimate, nom? }` — son type
+  de lien, le type ArchiMate de relation et un libellé facultatif. Le
+  composant trace alors un lien dessiné seulement entre les deux
+  objets, **dans le sens du geste**, comme les liens des éléments
+  génériques : même dessin, sélectionné, une étape d'annulation,
+  enregistré dans la vue (`connexions[]: { id, de, vers, generique }`),
+  jamais dans `nouvellesRelations`, exporté comme une relation de son
+  type (Mermaid, PlantUML). `schemasType` et `regles` sont repris comme
+  pour des relations.
+
+  ```js
+  connect: async (cleSource, cleCible) =>
+    ({ generique: { type: 'flux', archimate: 'Flow', nom: 'Envoie le panier' } })
+  ```
+
+  - **Exactement un des deux** : `relations` non vide, ou `generique`.
+    Les deux : rien n'est posé et un avertissement est écrit dans la
+    console. Ni l'un ni l'autre (`{}`) : de même. `null` ou
+    `relations: []` sans `generique` annulent toujours sans rien dire.
+  - **Type ArchiMate vérifié** : il doit être une relation permise de
+    la source vers la cible du geste par la notation ArchiMate (la même
+    table que le composant applique à ses connexions). Sinon, rien n'est
+    posé et le message de la boîte à outils le dit
+    (`aucune relation « Access » n'est autorisée entre « A » et « B »`).
+    Un `generique` sans `type` ou sans `archimate` est refusé de même.
+  - **« Associer à une relation »** (sur un lien dessiné) attend des
+    relations : un `generique` y est ignoré, avec un avertissement, et
+    le lien reste tel quel.
 - **Boîte à outils en accordéon** : l'attribut `toolbox-accordeon` du
   composant (option `toolboxAccordeon` de l'éditeur) replie tous les
   groupes au chargement d'un modèle et n'en laisse qu'un seul ouvert
